@@ -1,0 +1,11 @@
+-- The drill-down should say WHOSE list was read (2026-12-03)
+--
+-- Applied as: admin_engagement_cohort_detail_includes_who
+--
+-- The new view events carry meta.who (the person whose list, profile or gift
+-- guide was opened) alongside meta.category. The detail picker only looked
+-- at category, so "read a list - Candy bars" lost the someone, which is half
+-- the point of recording it. Both are now joined, so a row reads
+-- "Teresa Bess · Candy bars", falling back to whichever field exists.
+--
+-- (Body as applied; see the migration named above.)

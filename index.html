@@ -11531,6 +11531,7 @@ var _poolOrigin = 's-match';
 
 async function openFriendPicksPool(cat, origin) {
   if (!cat) return;
+  trackViewOnce('picks_pool_opened', cat, { category: cat, via: origin || null });
   _poolCat = cat;
   _poolOrigin = origin || 's-match';
   _poolSelected = [];
@@ -11770,6 +11771,11 @@ function openFriendList(listData, origin) {
     || 'Friend';
   var cat = listData.category || (listData.name || '').replace('Top 10 ', '');
   var emoji = listData.emoji || getCatEmoji(cat);
+  // Reading someone else's list is the main thing people do that left no
+  // trace at all: it looked identical to opening the app and leaving.
+  if (ownerId && ownerId !== userId) {
+    trackViewOnce('list_viewed', ownerId + '|' + cat, { category: cat, owner_id: ownerId, who: friendName });
+  }
   var items = listData.items || [];
   var count = items.length;
   var meta = (listData.is_ranked !== false ? 'Ranked' : 'Unranked') + ' · ' + count + ' item' + (count !== 1 ? 's' : '') + ' · ' + friendName + '\'s list';
@@ -12258,6 +12264,10 @@ async function renderFriendDetail() {
     })();
   }
   var f = myFriends.find(function(x) { return x.friendId === selFriendId; });
+  if (f) {
+    trackViewOnce('profile_viewed', selFriendId,
+      { who: (f.profile && (f.profile.display_name || f.profile.handle)) || null, user_id: selFriendId });
+  }
   var el = document.getElementById('fdetail-content');
   var titleEl = document.getElementById('fdetail-title');
   if (!el || !f) { if (el) el.innerHTML = '<div style="padding:20px;color:#888780">Friend not found.</div>'; return; }
@@ -14372,6 +14382,7 @@ function sbsTouchEnd(e, i, count) {
 }
 
 function showMatchTab(btn, cat) {
+  if (cat) trackViewOnce('match_viewed', cat, { category: cat });
   document.querySelectorAll('#match-screen-content .list-sel-btn').forEach(function(b){
     b.classList.remove('active');
     if (b.getAttribute('data-match-tab') === '1') {
@@ -15328,6 +15339,14 @@ function _engEventLabel(ev) {
     onboarding_tip_dismissed: 'dismissed an onboarding tip',
     overflow_discarded_on_save: 'dropped items over the top 10',
     handle_auto_assigned: 'was given a handle',
+    // The view events. These are why someone can be active for ten minutes
+    // and, before now, show up as nothing but "opened the app".
+    list_viewed:         'read a list',
+    profile_viewed:      'looked at a profile',
+    gift_guide_opened:   'opened a gift guide',
+    comments_opened:     'opened a comment thread',
+    match_viewed:        'compared a category',
+    picks_pool_opened:   'browsed everyone\u2019s picks',
   };
   var label = map[ev.event] || String(ev.event).replace(/_/g, ' ');
   var showDetail = detail && ev.event !== 'sign_in' && ev.event !== 'signup_completed';
@@ -18502,6 +18521,34 @@ function trackEvent(name, meta) {
 }
 // Milestone events fire once per user per name — persisted client-side so
 // even a returning cold-cache session won't double-count first_list_created.
+// Viewing something is worth recording, but a view fires on every render,
+// and several of these screens re-render on navigation, resize and refresh.
+// Logging each one would recreate the problem the engagement card exists to
+// avoid: sign_in already produces ~100 rows per person per day because it
+// fires on session restore, and nobody could tell that from real use.
+//
+// So a view is recorded ONCE PER TAB SESSION per thing viewed. Opening the
+// same friend's list four times in one sitting is one row; coming back
+// tomorrow is a new session and a new row, which is the thing worth
+// counting.
+//
+// sessionStorage, not localStorage, for exactly that reason: it dies with
+// the tab, so "came back later" is still visible.
+function trackViewOnce(name, key, meta) {
+  try {
+    if (!name) return;
+    var k = 'tenner_view_' + name + '_' + (key == null ? '' : String(key));
+    if (sessionStorage.getItem(k)) return;
+    sessionStorage.setItem(k, '1');
+    trackEvent(name, meta);
+  } catch (e) {
+    // A blocked sessionStorage must not cost us the event entirely, but it
+    // must not let a render loop flood either. Fire once and give up.
+    try { if (!window._viewFallbackFired) { window._viewFallbackFired = {}; } 
+          if (!window._viewFallbackFired[name]) { window._viewFallbackFired[name] = 1; trackEvent(name, meta); } } catch (e2) {}
+  }
+}
+
 function trackOnce(name, meta) {
   try {
     var uid = (typeof userId !== 'undefined' && userId) ? userId : 'anon';
@@ -18860,6 +18907,12 @@ function openGiftNudge(friendUserId, daysUntil) {
 
 function openGiftGuide(friendUserId, source) {
   if (!sbClient) return;
+  (function() {
+    var g = (myFriends || []).find(function(x){ return x.friendId === friendUserId; });
+    trackViewOnce('gift_guide_opened', friendUserId, {
+      who: (g && g.profile && (g.profile.display_name || g.profile.handle)) || null,
+      via: source || 'unknown', user_id: friendUserId });
+  })();
   // Open the tab SYNCHRONOUSLY inside the click handler so mobile Safari
   // doesn't block it as a non-gesture popup. We'll set the location once
   // we've resolved the token.
@@ -20124,6 +20177,8 @@ function closeItemComments() {
 
 function openItemComments(listOwnerId, category, itemName) {
   activeCommentListOwner = listOwnerId; activeCommentCategory = category; activeCommentItem = itemName;
+  trackViewOnce('comments_opened', listOwnerId + '|' + category + '|' + itemName,
+    { category: category, mine: listOwnerId === userId });
   var modal = document.getElementById('item-comments-modal');
   if (!modal) return;
   clearCommentModError();
