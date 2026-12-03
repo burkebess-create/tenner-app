@@ -1,0 +1,32 @@
+-- Who is behind each engagement number, and what they did (2026-12-03)
+--
+-- Applied as: admin_engagement_cohort
+--
+-- Each tile on the engagement card is a count. This returns the people it
+-- counted and their activity day by day, so a number can be checked rather
+-- than trusted.
+--
+-- The cohorts are computed from the SAME person-day definition and the SAME
+-- exclusion of internal accounts that admin_engagement_summary uses. If they
+-- drifted, a tile and its drill-down would disagree, which is worse than
+-- having no drill-down at all. Verified that they match, as admin, in a
+-- transaction aborted by RAISE:
+--
+--   today      people=1   tile says 1
+--   7d         people=1   tile says 1
+--   30d        people=6   tile says 6
+--   returning  people=2   tile says 2
+--   one_day    people=4   tile says 4
+--   spread     people=6
+--   non-admin        refused -> Not authorized
+--   unknown cohort   refused -> Unknown cohort: nonsense
+--
+-- 'spread' exists because the median tile summarises a distribution rather
+-- than naming a group: tapping it lists every 30-day person ordered by days
+-- active, which is the thing the median is about.
+--
+-- sign_in is returned as a raw per-day count on purpose. It fires on every
+-- session restore, so it is "opened the app", not "logged in" - the UI says
+-- exactly that, and says it can repeat within a day.
+--
+-- (Body as applied; see the migration named above.)

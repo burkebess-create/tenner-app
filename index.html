@@ -2222,6 +2222,7 @@ var _OVERLAY_CLOSERS = [
   { id: 'invite-modal',             fn: 'closeInviteModal' },
   { id: 'admin-cat-modal',          fn: 'closeAdminCatModal' },
   { id: 'admin-list-meta-modal',    fn: 'closeAdminListMeta' },
+  { id: 'eng-cohort-modal',         fn: 'closeEngagementCohort' },
   { id: 'bulk-add-modal',           fn: 'closeBulkAddModal' },
   { id: 'match-reveal-modal',       fn: 'closeMatchReveal' },
   { id: 'report-modal',             fn: 'closeReportModal' },
@@ -15269,11 +15270,172 @@ function _engBar(value, max, color) {
     + '</div>';
 }
 
-function _engTile(n, label, bg, fg, hint) {
-  return '<div title="' + escapeHtml(hint || '') + '" style="background:' + bg + ';color:' + fg + ';padding:10px;border-radius:8px;text-align:center">'
+// A tile with a cohort is tappable: every number on this card should be
+// checkable against the people it counted. cursor:pointer is invisible on a
+// phone, so a tappable tile also gets a chevron, matching the friend-detail
+// stat cells.
+function _engTile(n, label, bg, fg, hint, cohort) {
+  var tap = !!cohort;
+  return '<div ' + (tap ? 'role="button" tabindex="0" onclick="openEngagementCohort(\'' + cohort + '\')" ' : '')
+    + 'title="' + escapeHtml(hint || '') + '"'
+    + ' style="background:' + bg + ';color:' + fg + ';padding:10px;border-radius:8px;text-align:center'
+    + (tap ? ';cursor:pointer;-webkit-tap-highlight-color:rgba(216,90,48,0.15)' : '') + '">'
     + '<div style="font-size:20px;font-weight:800">' + n + '</div>'
     + '<div style="font-size:10px;line-height:1.3">' + escapeHtml(label) + '</div>'
+    + (tap ? '<div style="font-size:10px;font-weight:800;margin-top:2px;line-height:1;opacity:0.75">\u203a</div>' : '')
     + '</div>';
+}
+
+// ── who is behind a number, and what they did ─────────────────────────
+//
+// Every tile on the engagement card opens this. The cohorts are computed by
+// the same RPC that produced the tile, from the same person-day definition
+// and the same exclusion of internal accounts, so a tile and its list can
+// never disagree.
+var _engCohortOpen = {};   // user_id -> their day list is expanded
+
+var ENG_COHORT_TITLES = {
+  today:     ['Active today', 'Anyone who did anything in the app today.'],
+  '7d':      ['Active in the last 7 days', 'Counted once each, however often they opened it.'],
+  '30d':     ['Active in the last 30 days', 'Counted once each, however often they opened it.'],
+  returning: ['Came back', 'Active on two or more different days in the last 30.'],
+  one_day:   ['One day only', 'Showed up on exactly one day in the last 30 — the people most likely to be gone.'],
+  spread:    ['Days active, by person', 'The spread the median summarises. Most active first.'],
+};
+
+// What an event actually was, in words. The raw names are ours, not English,
+// and an admin reading a stranger's day should not have to decode them.
+function _engEventLabel(ev) {
+  var n = Number(ev.n) || 0;
+  var detail = ev.detail ? String(ev.detail) : '';
+  var map = {
+    // sign_in fires on every session restore, so it is NOT "logged in N times"
+    sign_in:            'opened the app',
+    signup_completed:   'created their account',
+    list_saved:         'saved a list',
+    first_list_created: 'made their first list',
+    friend_accepted:    'accepted a friend',
+    friend_declined:    'declined a friend',
+    friend_auto_added:  'was auto-added a friend',
+    first_friend_added: 'added their first friend',
+    borrow_picks_added: 'borrowed picks',
+    borrow_picks_opened:'looked at someone\u2019s picks',
+    share_app_started:  'started sharing Tenner',
+    share_app_completed:'shared Tenner',
+    moderation_blocked: 'was blocked by moderation',
+    js_error:           'hit an error',
+    onboarding_tip_shown:     'saw an onboarding tip',
+    onboarding_tip_dismissed: 'dismissed an onboarding tip',
+    overflow_discarded_on_save: 'dropped items over the top 10',
+    handle_auto_assigned: 'was given a handle',
+  };
+  var label = map[ev.event] || String(ev.event).replace(/_/g, ' ');
+  var showDetail = detail && ev.event !== 'sign_in' && ev.event !== 'signup_completed';
+  return escapeHtml(label)
+    + (showDetail ? ' <span style="color:#888780">\u2014 ' + escapeHtml(detail.slice(0, 40)) + '</span>' : '')
+    + (n > 1 ? ' <span style="color:#A8A69E">\u00d7' + n + '</span>' : '');
+}
+
+function _engPersonRow(p) {
+  var name = p.display_name || (p.handle ? '@' + p.handle : 'Someone');
+  var days = p.days || [];
+  var open = !!_engCohortOpen[p.user_id];
+  var when = p.last_seen ? timeAgo(p.last_seen) : '';
+  var dayWord = p.days_active === 1 ? 'day' : 'days';
+
+  var body = '';
+  if (open) {
+    body = '<div style="margin-top:8px;border-top:1px solid #F1EFE8;padding-top:8px">'
+      + (days.length ? days.map(function(d) {
+          return '<div style="margin-bottom:8px">'
+            + '<div style="font-size:10px;font-weight:800;letter-spacing:0.1em;text-transform:uppercase;color:#888780;margin-bottom:3px">'
+            +   escapeHtml(new Date(d.day + 'T00:00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }))
+            + '</div>'
+            + (d.events || []).map(function(ev) {
+                return '<div style="font-size:11.5px;color:#2C2C2A;padding:2px 0 2px 10px;border-left:2px solid #E8E6DF">'
+                  + _engEventLabel(ev) + '</div>';
+              }).join('')
+            + '</div>';
+        }).join('')
+        : '<div style="font-size:11px;color:#888780">Nothing recorded in this window.</div>')
+      + '</div>';
+  }
+
+  return '<div style="border-top:1px solid #F1EFE8;padding:10px 0">'
+    + '<div role="button" tabindex="0" onclick="toggleEngagementPerson(\'' + jsStrAttr(p.user_id) + '\')" style="display:flex;align-items:center;gap:10px;cursor:pointer">'
+    +   '<div style="flex:1;min-width:0">'
+    +     '<div style="font-size:13px;font-weight:600;color:#2C2C2A;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + escapeHtml(name) + '</div>'
+    +     '<div style="font-size:10.5px;color:#888780">'
+    +       p.days_active + ' ' + dayWord + ' active'
+    +       (when ? ' \u00b7 last seen ' + escapeHtml(when) : '')
+    +     '</div>'
+    +   '</div>'
+    +   '<div style="font-size:11px;color:#D85A30;font-weight:800;flex-shrink:0">' + (open ? '\u2228' : '\u203a') + '</div>'
+    + '</div>'
+    + body
+    + '</div>';
+}
+
+function toggleEngagementPerson(userId) {
+  _engCohortOpen[userId] = !_engCohortOpen[userId];
+  if (_engCohortData) _renderEngagementCohortBody();
+}
+
+var _engCohortData = null;
+
+function _renderEngagementCohortBody() {
+  var host = document.getElementById('eng-cohort-body');
+  if (!host || !_engCohortData) return;
+  var people = _engCohortData.people || [];
+  host.innerHTML = people.length
+    ? people.map(_engPersonRow).join('')
+    : '<div style="font-size:12px;color:#5F5E5A;padding:14px 0;text-align:center">Nobody in this group.</div>';
+}
+
+async function openEngagementCohort(cohort) {
+  var meta = ENG_COHORT_TITLES[cohort] || ['People', ''];
+  _engCohortOpen = {};
+  _engCohortData = null;
+  var frame = document.querySelector('.frame') || document.body;
+  var existing = document.getElementById('eng-cohort-modal');
+  if (existing) existing.remove();
+  var overlay = document.createElement('div');
+  overlay.id = 'eng-cohort-modal';
+  overlay.style.cssText = 'position:absolute;inset:0;background:rgba(0,0,0,0.4);display:flex;align-items:flex-end;justify-content:center;z-index:1000';
+  overlay.innerHTML = '<div style="background:#FDFCF8;border-radius:16px 16px 0 0;padding:16px;width:100%;max-height:88%;display:flex;flex-direction:column">'
+    + '<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;margin-bottom:4px">'
+    +   '<div style="font-size:15px;font-weight:700;color:#2C2C2A">' + escapeHtml(meta[0]) + '</div>'
+    +   '<button onclick="closeEngagementCohort()" style="background:none;border:none;font-size:22px;cursor:pointer;color:#888;padding:0 4px;line-height:1;font-family:inherit">\u00d7</button>'
+    + '</div>'
+    + '<div style="font-size:11px;color:#888780;line-height:1.5;margin-bottom:6px">' + escapeHtml(meta[1]) + '</div>'
+    + '<div id="eng-cohort-body" style="flex:1;overflow-y:auto;margin:0 -2px">'
+    +   '<div style="font-size:11px;color:#888780;padding:10px 0">Loading\u2026</div>'
+    + '</div>'
+    + '<div style="font-size:10px;color:#A8A69E;border-top:1px solid #F1EFE8;padding-top:8px;margin-top:6px;line-height:1.5">'
+    +   'Tap a person to see each day they were active and what they did. '
+    +   '\u201cOpened the app\u201d includes restoring an existing session, so it can repeat within a day.'
+    + '</div>'
+    + '</div>';
+  overlay.onclick = function(e) { if (e.target === overlay) closeEngagementCohort(); };
+  frame.appendChild(overlay);
+
+  var res = await sbClient.rpc('admin_engagement_cohort', { p_cohort: cohort });
+  var host = document.getElementById('eng-cohort-body');
+  if (!host) return;   // closed while loading
+  if (!sbCheck(res, 'admin_engagement_cohort') || !res.data) {
+    host.innerHTML = '<div style="font-size:11px;color:#A32D2D;padding:10px 0">Could not load: '
+      + escapeHtml((res.error && res.error.message) || 'unknown') + '</div>';
+    return;
+  }
+  _engCohortData = res.data;
+  _renderEngagementCohortBody();
+}
+
+function closeEngagementCohort() {
+  var el = document.getElementById('eng-cohort-modal');
+  if (el) el.remove();
+  _engCohortData = null;
+  _engCohortOpen = {};
 }
 
 async function renderAdminEngagement(el) {
@@ -15296,15 +15458,15 @@ async function renderAdminEngagement(el) {
     + '<div class="card no-hover" style="margin-bottom:14px">'
 
     +   '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-bottom:10px">'
-    +     _engTile(d.active_1d, 'active today', '#FAECE7', '#993C1D', 'People who did anything in the app today')
-    +     _engTile(d.active_7d, 'last 7 days', '#FAECE7', '#993C1D', 'Distinct people active in the last 7 days')
-    +     _engTile(d.active_30d, 'last 30 days', '#FAECE7', '#993C1D', 'Distinct people active in the last 30 days')
+    +     _engTile(d.active_1d, 'active today', '#FAECE7', '#993C1D', 'People who did anything in the app today', 'today')
+    +     _engTile(d.active_7d, 'last 7 days', '#FAECE7', '#993C1D', 'Distinct people active in the last 7 days', '7d')
+    +     _engTile(d.active_30d, 'last 30 days', '#FAECE7', '#993C1D', 'Distinct people active in the last 30 days', '30d')
     +   '</div>'
 
     +   '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-bottom:12px">'
-    +     _engTile(d.returning_30d, 'came back', '#D6F0EA', '#1F7268', 'Active on two or more different days in the last 30')
-    +     _engTile(d.one_day_only_30d, 'one day only', '#FFF3D6', '#B57F0F', 'Showed up on exactly one day in the last 30')
-    +     _engTile(medLabel, 'median days', '#D9BEEC55', '#6B4E8E', 'Median number of days active, among people seen in the last 30 days')
+    +     _engTile(d.returning_30d, 'came back', '#D6F0EA', '#1F7268', 'Active on two or more different days in the last 30', 'returning')
+    +     _engTile(d.one_day_only_30d, 'one day only', '#FFF3D6', '#B57F0F', 'Showed up on exactly one day in the last 30', 'one_day')
+    +     _engTile(medLabel, 'median days', '#D9BEEC55', '#6B4E8E', 'Median days active in the last 30 \u2014 tap for the full spread', 'spread')
     +   '</div>'
 
     // The two things worth watching over time: are people coming back, and

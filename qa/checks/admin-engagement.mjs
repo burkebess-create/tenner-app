@@ -110,6 +110,108 @@ ok(bars[0][0].h > bars[0][3].h, 'a busier week is taller than a quiet one');
 ok(bars[0].map(b => b.title).join(',') === '5,4,0,1',
   `each bar carries its value for hover (${bars[0].map(b => b.title).join(',')})`);
 
+// ── the tiles drill down ────────────────────────────────────────────────
+// A number you cannot check is a number you have to trust. Each of the six
+// tiles opens the people it counted.
+r = await render(SUMMARY);
+const tiles = await page.evaluate(() => {
+  const host = document.getElementById('eng-host');
+  return [...host.querySelectorAll('[role="button"]')].map(t => ({
+    text: t.innerText.replace(/\n/g, ' ').trim(),
+    cohort: (t.getAttribute('onclick') || '').match(/openEngagementCohort\('([a-z_0-9]+)'\)/)?.[1] || null,
+    chevron: /\u203a/.test(t.innerText),
+  }));
+});
+ok(tiles.length === 6, `all six tiles are tappable (${tiles.length})`);
+ok(tiles.every(t => t.cohort), `each one names a cohort (${JSON.stringify(tiles.map(t => t.cohort))})`);
+ok(new Set(tiles.map(t => t.cohort)).size === 6, 'and they are six different cohorts, not the same one six times');
+ok(tiles.every(t => t.chevron), 'each shows a chevron, since cursor:pointer is invisible on a phone');
+
+// The drill-down itself.
+const PEOPLE = { cohort: 'returning', window_days: 30, people: [
+  { user_id: 'u1', display_name: 'Burke Bess', handle: 'burke', photo: null,
+    days_active: 6, total_events: 28,
+    first_seen: '2026-11-06T21:30:08Z', last_seen: '2026-12-03T02:46:05Z',
+    days: [
+      { day: '2026-12-03', events_that_day: 11, events: [
+        { event: 'sign_in', n: 10, detail: 'google' },
+        { event: 'list_saved', n: 1, detail: 'Best Fruit' } ] },
+      { day: '2026-11-23', events_that_day: 7, events: [
+        { event: 'sign_in', n: 7, detail: 'google' } ] },
+    ] },
+  { user_id: 'u2', display_name: null, handle: 'ghost', photo: null,
+    days_active: 2, total_events: 3,
+    first_seen: '2026-11-20T10:00:00Z', last_seen: '2026-11-21T10:00:00Z', days: [] },
+] };
+
+async function openCohort(data, error) {
+  return await page.evaluate(async ({ d, err }) => {
+    window.rpcs = [];
+    window.sbClient = { rpc: async (n, a) => { window.rpcs.push({ n, a });
+      return err ? { data: null, error: err } : { data: d, error: null }; } };
+    window.sbCheck = (res) => !(res && res.error);
+    const m = document.getElementById('eng-cohort-modal'); if (m) m.remove();
+    await window.openEngagementCohort('returning');
+    await new Promise(r => setTimeout(r, 250));
+    const el = document.getElementById('eng-cohort-modal');
+    return { text: el ? el.innerText : '', rpcs: window.rpcs,
+             inFrame: !!(el && el.closest('.frame')),
+             h: el ? el.getBoundingClientRect().height : 0 };
+  }, { d: data, err: error });
+}
+
+let c = await openCohort(PEOPLE);
+ok(c.rpcs.length === 1 && c.rpcs[0].n === 'admin_engagement_cohort'
+   && c.rpcs[0].a.p_cohort === 'returning',
+  `it asks the server for that cohort (${JSON.stringify(c.rpcs[0] && c.rpcs[0].a)})`);
+ok(c.inFrame && c.h > 0, `the sheet is laid out inside .frame (${c.h.toFixed(0)}px)`);
+ok(/Came back/.test(c.text), 'titled by cohort');
+ok(/Burke Bess/.test(c.text), 'and names the people');
+ok(/6 days active/.test(c.text), `with how many days each was active (${JSON.stringify((c.text.match(/\d+ days? active[^\n]*/) || [''])[0])})`);
+ok(/@ghost|ghost/.test(c.text), 'a nameless person still shows as their handle');
+
+// Expanding a person shows the days and what happened, in words.
+const expanded = await page.evaluate(async () => {
+  window.toggleEngagementPerson('u1');
+  await new Promise(r => setTimeout(r, 150));
+  return document.getElementById('eng-cohort-modal').innerText;
+});
+ok(/opened the app/i.test(expanded),
+  'sign_in is described as opening the app, not as logging in');
+ok(/×10|\u00d710/.test(expanded), 'repeated events show a count');
+ok(/saved a list/i.test(expanded), 'and other events are named in plain words');
+ok(/Best Fruit/.test(expanded), 'with the detail that makes it specific');
+ok(!/sign_in/.test(expanded), `the raw event name is not shown to the reader (${/sign_in/.test(expanded)})`);
+ok(/includes restoring an existing session/i.test(expanded),
+  'and the sheet explains why "opened the app" repeats within a day');
+
+// Collapsing again.
+const collapsed = await page.evaluate(async () => {
+  window.toggleEngagementPerson('u1');
+  await new Promise(r => setTimeout(r, 150));
+  return document.getElementById('eng-cohort-modal').innerText;
+});
+ok(!/\u00d710/.test(collapsed) && !/Best Fruit/.test(collapsed),
+  'tapping again collapses them');
+
+// A person with no recorded detail must not render an empty void.
+await page.evaluate(async () => {
+  window.toggleEngagementPerson('u2');
+  await new Promise(r => setTimeout(r, 150));
+});
+const empty = await page.evaluate(() => document.getElementById('eng-cohort-modal').innerText);
+ok(/Nothing recorded/i.test(empty), 'a person with no days says so');
+
+c = await openCohort(null, { message: 'Not authorized' });
+ok(/Could not load/i.test(c.text) && /Not authorized/.test(c.text),
+  `a refused drill-down explains itself (${JSON.stringify(c.text.slice(0, 80))})`);
+
+c = await openCohort({ cohort: 'returning', window_days: 30, people: [] });
+ok(/Nobody in this group/i.test(c.text), 'an empty cohort says so rather than showing a blank sheet');
+
+await page.evaluate(() => window.closeEngagementCohort());
+ok(await page.evaluate(() => !document.getElementById('eng-cohort-modal')), 'and it closes');
+
 // ── when it cannot load ─────────────────────────────────────────────────
 r = await render(null, { message: 'Not authorized' });
 ok(/Could not load engagement/i.test(r.text) && /Not authorized/.test(r.text),
