@@ -92,19 +92,51 @@ async function main() {
     return secondPg;
   }
   globalThis.__openSecondAccount = openSecondAccount;
+  let activeFlow = null;   // distinct from the report writer's own currentFlow
   page.on('pageerror', e => events.push({ flow: '(page)', step: 'JS error', status: 'warn', note: String(e.message || e) }));
   page.on('console', m => {
     if (m.type() === 'error') events.push({ flow: '(console)', step: 'error', status: 'warn', note: m.text().slice(0, 300) });
   });
-  // Capture failing HTTP responses so 404s / 500s show their URL in the report
-  page.on('response', r => {
-    if (r.status() >= 400) {
-      events.push({ flow: '(network)', step: `HTTP ${r.status()}`, status: 'warn', note: r.url() });
+  // Capture failing HTTP responses. This used to record the URL and nothing
+  // else, which is why a nightly "HTTP 401 — .../analytics_events" sat in the
+  // report for ten weeks without anyone being able to act on it. The answer
+  // was in the response body all along: the anon analytics allowlist had
+  // stopped accepting auth_submit, so every sign-in attempt lost its funnel
+  // event. A warning you cannot diagnose is barely better than no warning.
+  //
+  // So: the method, the flow it happened in, and what the server actually
+  // said. Supabase returns a JSON body with a code and a message.
+  page.on('response', async r => {
+    if (r.status() < 400) return;
+    const req = r.request();
+    let body = '';
+    try {
+      // text() can reject for a response whose body was never buffered, or
+      // for one the page navigated away from; never let that kill the run.
+      body = (await r.text()).replace(/\s+/g, ' ').trim().slice(0, 240);
+    } catch (e) { body = '<body unavailable: ' + String(e.message || e).slice(0, 60) + '>'; }
+    let sent = '';
+    if (req.method() !== 'GET') {
+      // Our own writes only: never log a payload to a third party, and never
+      // an auth request, which carries the password.
+      const url = req.url();
+      if (/\/rest\/v1\//.test(url) && !/\/auth\/v1\//.test(url)) {
+        try { sent = (req.postData() || '').replace(/\s+/g, ' ').slice(0, 200); } catch (e) {}
+      }
     }
+    events.push({
+      flow: '(network)',
+      step: `HTTP ${r.status()} ${req.method()}`,
+      status: 'warn',
+      note: `${r.url()}${activeFlow ? ` [during ${activeFlow}]` : ''}`
+          + (body ? ` — said: ${body}` : '')
+          + (sent ? ` — sent: ${sent}` : ''),
+    });
   });
 
   const startedAt = nowMs();
   for (const flow of runList) {
+    activeFlow = flow.name;   // so a network warning says where it happened
     const flowStart = nowMs();
     const ctx = makeCtx(page, flow.name);
     events.push({ flow: flow.name, step: '▶ start', status: 'info' });
