@@ -11,14 +11,9 @@
 // then asks whether a write reached the database layer. A test that only
 // checked "screenUserText was called" would pass against code that ignored
 // the answer.
-import { createRequire } from 'module';
-const require = createRequire(import.meta.url);
-const { chromium } = require('/opt/node22/lib/node_modules/playwright/index.js');
+import { launch } from './_browser.mjs';
 
-const browser = await chromium.launch({
-  executablePath: '/opt/pw-browsers/chromium-1194/chrome-linux/chrome',
-  args: ['--no-proxy-server', '--no-sandbox'],
-});
+const browser = await launch();
 const fails = [];
 const ok = (c, m) => { console.log((c ? '  ok   ' : '  FAIL ') + m); if (!c) fails.push(m); };
 

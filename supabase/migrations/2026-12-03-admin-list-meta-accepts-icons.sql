@@ -1,0 +1,28 @@
+-- admin_update_list_meta: accept a hosted icon, not just a glyph (2026-12-03)
+--
+-- Applied as: admin_update_list_meta_accepts_hosted_icons
+--
+-- lists.emoji is not always an emoji. Since the category-icon migration it
+-- can be a hosted image URL — 7 rows today, up to 140 characters — and the
+-- client's renderCatEmoji() has always accepted three forms: a short glyph,
+-- an https image URL, or a data: image URI.
+--
+-- The length check written for this function only knew about the first, so
+-- an admin could not save ANY list that had an icon, not even to fix a typo
+-- in its title: the editor sent the existing emoji back unchanged and the
+-- whole call was refused. Verified against the live function beforehand, in
+-- a transaction aborted by RAISE:
+--
+--   list: Top 10 Restaurants, emoji length 140
+--   retitle with its OWN existing emoji -> REFUSED: "The emoji should be a
+--   single character"
+--
+-- And afterwards, same method:
+--   retitle keeping its hosted icon : ACCEPTED
+--   blank emoji keeps the icon      : YES
+--   replacing it with a real emoji  : 🍔
+--   free text in the emoji field    : refused
+--
+-- The guard now mirrors what the client will actually render, and still
+-- refuses free text that is neither a glyph nor a picture.
+-- (Body as applied; see the migration named above.)

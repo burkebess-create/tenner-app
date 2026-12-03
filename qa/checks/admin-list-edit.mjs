@@ -10,23 +10,38 @@
 // The category is deliberately not editable here — it is the join key eight
 // tables store as bare text — so there is a check that nothing in this path
 // tries to write one.
-import { createRequire } from 'module';
-const require = createRequire(import.meta.url);
-const { chromium } = require('/opt/node22/lib/node_modules/playwright/index.js');
+import { launch } from './_browser.mjs';
 
-const browser = await chromium.launch({
-  executablePath: '/opt/pw-browsers/chromium-1194/chrome-linux/chrome',
-  args: ['--no-proxy-server', '--no-sandbox'],
-});
+const browser = await launch();
 const fails = [];
 const ok = (c, m) => { console.log((c ? '  ok   ' : '  FAIL ') + m); if (!c) fails.push(m); };
 
 const page = await browser.newPage({ viewport: { width: 430, height: 950 } });
+
+// renderCatEmoji emits <img ... onerror="swap in 📋">, so an icon that cannot
+// load is replaced in the DOM a moment later. The sandbox has no route to
+// img.mytenner.com, which made an earlier version of this check read the
+// fallback glyph and report the picture as missing when the markup was right.
+// Serve a real 1x1 PNG so what we assert on is what a user with a working
+// network would see.
+const PNG_1x1 = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  'base64');
+await page.route('**://img.mytenner.com/**', route =>
+  route.fulfill({ status: 200, contentType: 'image/png', body: PNG_1x1 }));
 await page.goto('http://localhost:8899/?skipIntro=1', { waitUntil: 'domcontentloaded' });
 await page.waitForFunction(() => typeof window.editAdminListMeta === 'function', { timeout: 20000 });
 
 const ROW = { id: 'list-1', name: 'Top 10 Best Fruit', emoji: '🍎',
               category: 'Best Fruit', user_id: 'u9', items: ['Mango', 'Strawberry'] };
+// lists.emoji is not always an emoji: since the category-icon migration it can
+// be a hosted image URL. Seven production rows look like this one.
+const ICON = 'https://img.mytenner.com/storage/v1/object/public/photos/category-'
+  + 'icons/c6e971b4cb4c924330ee100c146fedbac8feed8651d4202.png';
+const ICON_ROW = { id: 'list-2', name: 'Top 10 Restaurants', emoji: ICON,
+                   category: 'Restaurants', user_id: 'u9', items: ['Chick-fil-A'] };
+const ROW_FOR_PAGE = { ...ROW, is_public: true, updated_at: new Date().toISOString() };
+const ICON_ROW_FOR_PAGE = { ...ICON_ROW, is_public: true, updated_at: new Date().toISOString() };
 
 async function open(row, rpcResult) {
   await page.evaluate(({ r, rr }) => {
@@ -99,6 +114,75 @@ ok(!('p_category' in r.rpcs[0].a), 'the category is not sent at all');
 ok(!r.open, 'the editor closes');
 ok(r.toasts.some(t => /updated/i.test(t)), `and says so (${JSON.stringify(r.toasts)})`);
 ok(r.rerendered, 'and the list refreshes');
+
+// ── the audit row, which is where this was spotted ─────────────────────
+await page.evaluate(({ plain, icon }) => {
+  window._adminListSearch = '';
+  window.sbClient = {
+    from: (t) => ({
+      select: () => ({
+        order: () => ({ limit: async () => ({ data: t === 'lists' ? [plain, icon] : [], error: null }) }),
+        in: async () => ({ data: [{ id: 'u9', display_name: 'Mckay' }], error: null }),
+      }),
+    }),
+    rpc: async () => ({ data: [], error: null }),
+  };
+  window.sbCheck = (res) => !(res && res.error);
+}, { plain: ROW_FOR_PAGE, icon: ICON_ROW_FOR_PAGE });
+const rowHtml = await page.evaluate(async () => {
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  await window.renderAdminLists(host);
+  const out = { text: host.innerText, html: host.innerHTML };
+  host.remove();
+  return out;
+});
+ok(!rowHtml.text.includes('https://'),
+  `the audit row shows no URL text (${JSON.stringify((rowHtml.text.match(/https:\/\/\S{0,40}/) || [''])[0])})`);
+ok(/<img[^>]+src="https:\/\/img\.mytenner\.com/.test(rowHtml.html),
+  'it renders the hosted icon as an image');
+ok(rowHtml.text.includes('🍎'), 'and a plain emoji still renders as a glyph');
+ok(rowHtml.text.includes('Top 10 Restaurants') && rowHtml.text.includes('Top 10 Best Fruit'),
+  'both titles are still there');
+
+// ── a list whose "emoji" is a hosted icon ──────────────────────────────
+// Reported from the Lists audit page: the icon's URL was printed as text
+// across the row where the picture should be. The row escaped the value
+// instead of handing it to renderCatEmoji, which has always known the three
+// forms an emoji column can hold.
+await open(ICON_ROW);
+m = await page.evaluate(() => {
+  const el = document.getElementById('admin-list-meta-modal');
+  return { text: el.innerText, html: el.innerHTML,
+           input: document.getElementById('alm-emoji').value };
+});
+ok(!m.text.includes('https://'),
+  `the editor never prints the icon's address as text (${JSON.stringify(m.text.slice(0, 70))})`);
+ok(/<img[^>]+src="https:\/\/img\.mytenner\.com/.test(m.html), 'it shows the icon as a picture');
+ok(m.input === '', `and the text box is left empty rather than stuffed with a URL (${JSON.stringify(m.input)})`);
+ok(/keep the icon/i.test(m.text), 'and says that leaving it empty keeps the icon');
+
+// Blank means "keep what is there" — which is exactly what the RPC does with
+// a null emoji. Before this, the editor sent the URL back and the whole save
+// was refused with "The emoji should be a single character", so Edit was
+// unusable on these lists even just to fix a typo in the title.
+await page.fill('#alm-name', 'Top 10 Places To Eat');
+await page.click('#alm-save');
+await page.waitForTimeout(400);
+r = await page.evaluate(() => ({ rpcs: window.rpcs, open: !!document.getElementById('admin-list-meta-modal') }));
+ok(r.rpcs.length === 1 && r.rpcs[0].a.p_name === 'Top 10 Places To Eat',
+  `retitling a list with an icon reaches the server (${JSON.stringify(r.rpcs.map(x => x.a && x.a.p_name))})`);
+ok(r.rpcs[0].a.p_emoji === null,
+  `and sends no emoji, so the icon is kept (${JSON.stringify(r.rpcs[0].a.p_emoji)})`);
+ok(!r.open, 'and the save goes through');
+
+// Typing an emoji still replaces the icon.
+await open(ICON_ROW);
+await page.fill('#alm-emoji', '🍔');
+await page.click('#alm-save');
+await page.waitForTimeout(400);
+r = await page.evaluate(() => window.rpcs);
+ok(r[0].a.p_emoji === '🍔', `typing an emoji replaces the icon (${JSON.stringify(r[0].a.p_emoji)})`);
 
 // ── refusals ────────────────────────────────────────────────────────────
 await open(ROW);

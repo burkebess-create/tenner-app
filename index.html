@@ -16079,7 +16079,15 @@ async function renderAdminLists(el) {
     return '<div class="card no-hover" style="margin-bottom:8px">'
       + '<div style="display:flex;justify-content:space-between;gap:8px">'
       +   '<div style="flex:1;min-width:0">'
-      +     '<div style="font-size:12px;font-weight:600;color:#2C2C2A">' + escapeHtml(l.emoji || '\uD83D\uDCCB') + ' ' + escapeHtml(l.name || 'Untitled') + '</div>'
+      // renderCatEmoji, not escapeHtml. A list's emoji is not always an
+      // emoji: since the category-icon migration it can be a hosted image
+      // URL, and escaping one prints 140 characters of https://img.mytenner
+      // .com/... where the icon should be. renderCatEmoji already knows the
+      // three forms and refuses to render any of them as text.
+      +     '<div style="font-size:12px;font-weight:600;color:#2C2C2A;display:flex;align-items:center;gap:6px">'
+      +       renderCatEmoji(l.emoji, 16)
+      +       '<span style="min-width:0;overflow:hidden;text-overflow:ellipsis">' + escapeHtml(l.name || 'Untitled') + '</span>'
+      +     '</div>'
       // The title is display text; the category underneath it is the join
       // key that decides what this list compares against. When an admin has
       // retitled a list the two no longer agree, and that is worth seeing at
@@ -16588,6 +16596,9 @@ function _openAdminListMetaModal() {
   var existing = document.getElementById('admin-list-meta-modal');
   if (existing) existing.remove();
   var derived = 'Top 10 ' + (l.category || '');
+  // emojiIsImage(), not a copy of its regex: a second spelling of the same
+  // test is how the two drift apart.
+  var isImageEmoji = emojiIsImage(l.emoji);
   var overlay = document.createElement('div');
   overlay.id = 'admin-list-meta-modal';
   overlay.style.cssText = 'position:absolute;inset:0;background:rgba(0,0,0,0.4);display:flex;align-items:center;justify-content:center;z-index:1000;padding:20px';
@@ -16600,7 +16611,22 @@ function _openAdminListMetaModal() {
     +   '<input type="text" id="alm-name" maxlength="80" value="' + escapeHtml(l.name || '') + '" placeholder="' + escapeHtml(derived) + '" style="margin-bottom:4px">'
     +   '<div id="alm-name-hint" style="font-size:10px;color:#888780;margin-bottom:10px"></div>'
     +   '<div style="font-size:13.5px;color:#5F5E5A;margin-bottom:3px">Emoji</div>'
-    +   '<input type="text" id="alm-emoji" maxlength="8" value="' + escapeHtml(l.emoji || '') + '" placeholder="\uD83D\uDCCB" style="margin-bottom:12px;font-size:20px;text-align:center">'
+    // A hosted icon is a 140-character URL. Prefilling it into an 8-character
+    // text box showed the admin a truncated-looking mess, and sending it back
+    // unchanged made admin_update_list_meta refuse the whole save with "The
+    // emoji should be a single character" — so Edit was unusable on every
+    // list that had one, even just to fix a typo in the title.
+    //
+    // Show the icon instead, and leave the box empty: blank means "keep what
+    // is there", which is exactly what the RPC does with a null emoji.
+    +   (isImageEmoji
+          ? '<div style="display:flex;align-items:center;gap:10px;margin-bottom:6px">'
+            +   renderCatEmoji(l.emoji, 28)
+            +   '<div style="font-size:11px;color:#888780;line-height:1.4">This list uses a custom category icon.</div>'
+            + '</div>'
+            + '<input type="text" id="alm-emoji" maxlength="8" value="" placeholder="Type an emoji to replace it" style="margin-bottom:4px;font-size:16px;text-align:center">'
+            + '<div style="font-size:10px;color:#888780;margin-bottom:12px">Leave this empty to keep the icon.</div>'
+          : '<input type="text" id="alm-emoji" maxlength="8" value="' + escapeHtml(l.emoji || '') + '" placeholder="\uD83D\uDCCB" style="margin-bottom:12px;font-size:20px;text-align:center">')
     +   '<div style="background:#F1EFE8;border-radius:8px;padding:10px;font-size:10.5px;color:#5F5E5A;line-height:1.5;margin-bottom:12px">'
     +     'Category: <strong>' + escapeHtml(l.category || '\u2014') + '</strong><br>'
     +     'The title is what people read; the category is what this list is compared and matched under, and it is not changed here. '

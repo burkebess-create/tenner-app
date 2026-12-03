@@ -1,12 +1,8 @@
 // The Block control on a friend's page: it must be there, beside Remove
 // friend, carry the friend's USER id (not the friendship id), and survive a
 // name containing a quote — the onclick is string-built.
-import { createRequire } from 'module';
-const require = createRequire(import.meta.url);
-const { chromium } = require('/opt/node22/lib/node_modules/playwright/index.js');
-const browser = await chromium.launch({
-  executablePath: '/opt/pw-browsers/chromium-1194/chrome-linux/chrome',
-  args: ['--no-proxy-server', '--no-sandbox'] });
+import { launch } from './_browser.mjs';
+const browser = await launch();
 const fails = [];
 const ok = (c, m) => { console.log((c ? '  ok   ' : '  FAIL ') + m); if (!c) fails.push(m); };
 const page = await browser.newPage({ viewport: { width: 430, height: 950 } });

@@ -9,14 +9,9 @@
 //
 // So each prompt is asserted twice: it must still work in a plain browser
 // (otherwise "fixed" just means "deleted"), and it must be silent in a shell.
-import { createRequire } from 'module';
-const require = createRequire(import.meta.url);
-const { chromium } = require('/opt/node22/lib/node_modules/playwright/index.js');
+import { launch } from './_browser.mjs';
 
-const browser = await chromium.launch({
-  executablePath: '/opt/pw-browsers/chromium-1194/chrome-linux/chrome',
-  args: ['--no-proxy-server', '--no-sandbox'],
-});
+const browser = await launch();
 const fails = [];
 const ok = (c, m) => { console.log((c ? '  ok   ' : '  FAIL ') + m); if (!c) fails.push(m); };
 

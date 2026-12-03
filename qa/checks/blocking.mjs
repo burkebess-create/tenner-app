@@ -1,14 +1,9 @@
 // Blocking UI (App Store 1.2): it must be reachable, say what it does,
 // be undoable, and every string-built onclick it draws must actually parse.
-import { createRequire } from 'module';
-const require = createRequire(import.meta.url);
-const { chromium } = require('/opt/node22/lib/node_modules/playwright/index.js');
+import { launch } from './_browser.mjs';
 const SP = '/tmp';
 
-const browser = await chromium.launch({
-  executablePath: '/opt/pw-browsers/chromium-1194/chrome-linux/chrome',
-  args: ['--no-proxy-server', '--no-sandbox'],
-});
+const browser = await launch();
 const fails = [];
 const ok = (c, m) => { console.log((c ? '  ok   ' : '  FAIL ') + m); if (!c) fails.push(m); };
 
