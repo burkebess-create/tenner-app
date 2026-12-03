@@ -16043,7 +16043,7 @@ async function toggleAdminUserSection(key, uid) {
 // --- Lists tab ---
 var _adminListSearch = '';
 async function renderAdminLists(el) {
-  var res = await sbClient.from('lists').select('id, name, category, emoji, items, user_id, is_public, updated_at').order('updated_at', {ascending:false}).limit(300);
+  var res = await sbClient.from('lists').select('id, name, category, emoji, items, user_id, is_public, created_at, updated_at').order('updated_at', {ascending:false}).limit(300);
   if (res.error) { el.innerHTML = '<div style="padding:20px;color:#A32D2D">' + escapeHtml(res.error.message) + '</div>'; return; }
   var lists = res.data || [];
   // Enrich with owner names
@@ -16097,6 +16097,22 @@ async function renderAdminLists(el) {
               : '')
       +     '<div style="font-size:13.5px;color:#5F5E5A">by ' + escapeHtml(owner.display_name || owner.email || 'unknown') + ' · ' + (l.items || []).length + ' items' + (l.is_public ? ' · public' : '') + '</div>'
       +     '<div style="font-size:10px;color:#888780;margin-top:2px;word-wrap:break-word">' + itemsPreview + (l.items && l.items.length > 3 ? '…' : '') + '</div>'
+      // Both dates, because on their own each one misleads. "Created" alone
+      // says nothing about whether the list is still being used; "updated"
+      // alone cannot tell a brand-new list from an old one someone revisited.
+      //
+      // created_at is null for every list made before 2026-12-03: nothing
+      // recorded it, and updated_at is only a lower bound, so inventing a
+      // date here would make this page lie about exactly the thing it is
+      // meant to measure. Say "not recorded" instead.
+      +     '<div style="font-size:10px;color:#A8A69E;margin-top:4px;display:flex;gap:10px;flex-wrap:wrap">'
+      +       '<span>Created ' + (l.created_at
+                ? escapeHtml(new Date(l.created_at).toLocaleDateString()) + ' <span style="color:#C4C2BA">\u00b7 ' + escapeHtml(timeAgo(l.created_at)) + '</span>'
+                : '<span style="color:#C4C2BA">not recorded</span>') + '</span>'
+      +       '<span>Updated ' + (l.updated_at
+                ? escapeHtml(new Date(l.updated_at).toLocaleDateString()) + ' <span style="color:#C4C2BA">\u00b7 ' + escapeHtml(timeAgo(l.updated_at)) + '</span>'
+                : '<span style="color:#C4C2BA">\u2014</span>') + '</span>'
+      +     '</div>'
       +   '</div>'
       + '</div>'
       + '<div style="display:flex;gap:4px;margin-top:8px">'

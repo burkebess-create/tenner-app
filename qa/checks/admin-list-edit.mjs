@@ -115,6 +115,49 @@ ok(!r.open, 'the editor closes');
 ok(r.toasts.some(t => /updated/i.test(t)), `and says so (${JSON.stringify(r.toasts)})`);
 ok(r.rerendered, 'and the list refreshes');
 
+// ── dates on the audit row ─────────────────────────────────────────────
+// created_at is null for every list that existed before the column was
+// added. Inventing a date from updated_at would make this page lie about
+// exactly the thing it is there to measure, so an unknown one says so.
+await page.evaluate(() => {
+  window.sbClient = {
+    from: (t) => ({
+      select: () => ({
+        order: () => ({ limit: async () => ({ data: t === 'lists' ? [
+          { id: 'a', name: 'Top 10 New', category: 'New', emoji: '🆕', items: ['x'],
+            user_id: 'u9', is_public: true,
+            created_at: '2026-12-01T10:00:00Z', updated_at: '2026-12-02T10:00:00Z' },
+          { id: 'b', name: 'Top 10 Old', category: 'Old', emoji: '📼', items: ['y'],
+            user_id: 'u9', is_public: true,
+            created_at: null, updated_at: '2026-11-30T10:00:00Z' },
+        ] : [], error: null }) }),
+        in: async () => ({ data: [{ id: 'u9', display_name: 'Mckay' }], error: null }),
+      }),
+    }),
+    rpc: async () => ({ data: [], error: null }),
+  };
+  window.sbCheck = (res) => !(res && res.error);
+});
+const dated = await page.evaluate(async () => {
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  await window.renderAdminLists(host);
+  const cards = [...host.querySelectorAll('.card')].map(c => c.innerText);
+  const cols = window.__selectedCols || null;
+  host.remove();
+  return { cards, all: host.innerText };
+});
+const newRow = dated.cards.find(c => /Top 10 New/.test(c)) || '';
+const oldRow = dated.cards.find(c => /Top 10 Old/.test(c)) || '';
+ok(/Created/.test(newRow) && /12\/1\/2026|1\/12\/2026|Dec/.test(newRow),
+  `a list with a creation date shows it (${JSON.stringify(newRow.split('\n').find(l => /Created/.test(l)) || '')})`);
+ok(/Updated/.test(newRow), 'alongside when it was last updated');
+ok(/not recorded/i.test(oldRow),
+  `a list from before the column says so rather than guessing (${JSON.stringify(oldRow.split('\n').find(l => /Created/.test(l)) || '')})`);
+ok(!/12\/2\/2026.*Created|Created.*11\/30\/2026/.test(oldRow),
+  'and never borrows its updated date to fill the gap');
+ok(/Updated/.test(oldRow), 'but still shows when it was last updated');
+
 // ── the audit row, which is where this was spotted ─────────────────────
 await page.evaluate(({ plain, icon }) => {
   window._adminListSearch = '';
