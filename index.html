@@ -10067,7 +10067,19 @@ function renderOnbStep5(body) {
     +   '<label style="position:relative;display:inline-block;cursor:pointer">'
     +     '<div id="onb-photo-preview" style="width:120px;height:120px;border-radius:50%;overflow:hidden;border:2px solid #2C2C2A;background:#FFFFFF">' + previewHtml + '</div>'
     +     '<span style="position:absolute;right:-2px;bottom:-2px;width:34px;height:34px;border-radius:50%;background:#D85A30;color:#fff;display:flex;align-items:center;justify-content:center;border:2px solid #fff"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></span>'
-    +     '<input type="file" accept="image/*" capture="user" onchange="onbPhotoChange(this)" style="display:none">'
+// NO capture ATTRIBUTE HERE. capture="user" does not mean "offer the
+    //     camera" — it means "use the camera and nothing else". On iOS Safari
+    //     and Android Chrome it opens the front camera directly, with no way
+    //     to reach the photo library. This screen says "Take a picture or
+    //     upload one" and "choose from your library" directly underneath,
+    //     and neither was possible. Reported by a user as not being able to
+    //     get to their photo library when first adding a photo.
+    //
+    //     Without it the OS shows its normal picker, which offers the camera
+    //     AND the library. Every other photo input in the app (profile edit,
+    //     group photo) already omits it, which is why only the FIRST photo
+    //     was affected.
+    +     '<input type="file" accept="image/*" onchange="onbPhotoChange(this)" style="display:none">'
     +   '</label>'
     +   '<div style="font-size:10.5px;color:#888780;margin-top:8px">Tap to take a photo or choose from your library</div>'
     + '</div>'

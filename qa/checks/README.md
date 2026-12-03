@@ -17,3 +17,4 @@ transactions recorded in `qa/baselines/`).
     node qa/checks/list-title.mjs
     node qa/checks/admin-engagement.mjs
     node qa/checks/view-events.mjs
+    node qa/checks/photo-picker.mjs
