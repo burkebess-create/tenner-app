@@ -15,3 +15,4 @@ transactions recorded in `qa/baselines/`).
     node qa/checks/moderation-gate.mjs
     node qa/checks/admin-list-edit.mjs
     node qa/checks/list-title.mjs
+    node qa/checks/admin-engagement.mjs

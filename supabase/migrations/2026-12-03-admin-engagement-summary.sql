@@ -1,0 +1,41 @@
+-- How often people actually use Tenner (2026-12-03)
+--
+-- Applied as: admin_engagement_summary, then
+--             admin_engagement_summary_excludes_internal
+--
+-- Aggregated in SQL rather than the browser: the admin screen would
+-- otherwise pull ~4,700 analytics rows on every render just to count them.
+--
+-- TWO THINGS DECIDE WHETHER THESE NUMBERS MEAN ANYTHING.
+--
+-- 1. The unit is PERSON-DAYS, not events. trackEvent('sign_in') fires on
+--    supabase-js's SIGNED_IN, which it also emits when a returning session
+--    is restored and on token refresh. The data: 4,690 rows from 45 people
+--    across 375 distinct person-days - 104 apiece. Reporting the raw count
+--    as visits would overstate activity by about 100x, so every "active"
+--    figure counts DISTINCT (person, day).
+--
+-- 2. Our own robots are excluded. The nightly QA suite signs in twice a
+--    night from two internal accounts, and they are the only accounts that
+--    appear EVERY day. With them in: 8 people active in 30 days and 33
+--    lists saved. Without: 6 and 4. The 29-list difference was entirely the
+--    test suite creating and deleting its fixture. profiles.is_internal
+--    already existed (admin_set_internal sets it); internal_active_30d is
+--    returned too so the screen can say what it left out rather than
+--    quietly disagreeing with the Users tab.
+--
+-- first_event_on and profiles_total are returned for the same reason: the
+-- product is older than its logging (analytics begin 2026-09-08), and 18 of
+-- 61 non-internal accounts have never produced an event at all.
+--
+-- Verified in a transaction aborted by RAISE:
+--   non-admin                 refused -> Not authorized
+--   people (non-internal)     61
+--   active today / 7d / 30d   1 / 1 / 6
+--   internal left out         2
+--   returning / one-day-only  2 / 4
+--   median active days        1
+--   lists total / 30d         231 / 4
+--   weeks returned            13
+--
+-- (Body as applied; see the migrations named above.)

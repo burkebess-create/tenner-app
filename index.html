@@ -15242,9 +15242,128 @@ async function renderAdminInvites(el) {
 
 // --- Insights tab: leaderboard of user-created custom categories ---
 
+// ── Engagement ────────────────────────────────────────────────────────
+//
+// What this does NOT count, and why it is worth knowing before reading any
+// number on this card:
+//
+//   * Events, as visits. trackEvent('sign_in') fires on supabase-js's
+//     SIGNED_IN, which it also emits when a returning session is restored
+//     and on token refresh. There are 4,690 of those rows from 45 people
+//     across 375 distinct person-days — 104 apiece. Counting them as visits
+//     would overstate activity by about an order of magnitude, so every
+//     figure here counts DISTINCT (person, day) instead.
+//
+//   * Our own robots. The nightly QA suite signs in twice a night from two
+//     internal accounts, and they are the only accounts that appear every
+//     single day. Left in, the trend would mostly be a picture of the CI
+//     schedule — and "lists saved in 30 days" would read 33 instead of 4.
+//     profiles.is_internal excludes them; the card says how many it left out.
+//
+//   * Anything before analytics began. The product is older than its
+//     logging, so the first week on the chart is not the beginning.
+function _engBar(value, max, color) {
+  var pct = max > 0 ? Math.round((value / max) * 100) : 0;
+  return '<div style="flex:1;display:flex;flex-direction:column;justify-content:flex-end;height:54px">'
+    +   '<div title="' + value + '" style="background:' + color + ';height:' + Math.max(value > 0 ? 3 : 0, pct * 0.54) + 'px;border-radius:2px 2px 0 0"></div>'
+    + '</div>';
+}
+
+function _engTile(n, label, bg, fg, hint) {
+  return '<div title="' + escapeHtml(hint || '') + '" style="background:' + bg + ';color:' + fg + ';padding:10px;border-radius:8px;text-align:center">'
+    + '<div style="font-size:20px;font-weight:800">' + n + '</div>'
+    + '<div style="font-size:10px;line-height:1.3">' + escapeHtml(label) + '</div>'
+    + '</div>';
+}
+
+async function renderAdminEngagement(el) {
+  el.innerHTML = '<div style="font-size:11px;color:#888780;padding:8px 0">Loading engagement…</div>';
+  var res = await sbClient.rpc('admin_engagement_summary', { p_weeks: 12 });
+  if (!sbCheck(res, 'admin_engagement_summary') || !res.data) {
+    el.innerHTML = '<div style="font-size:11px;color:#A32D2D;padding:8px 0">Could not load engagement: '
+      + escapeHtml((res.error && res.error.message) || 'unknown') + '</div>';
+    return;
+  }
+  var d = res.data;
+  var weeks = d.weeks || [];
+  var maxPeople = weeks.reduce(function(m, w) { return Math.max(m, Number(w.people) || 0); }, 0);
+  var maxLists  = weeks.reduce(function(m, w) { return Math.max(m, Number(w.lists_saved) || 0); }, 0);
+
+  var med = Number(d.median_days_30d || 0);
+  var medLabel = (Math.round(med * 10) / 10);
+
+  var html = '<div class="sec-label" style="margin-top:0">Engagement</div>'
+    + '<div class="card no-hover" style="margin-bottom:14px">'
+
+    +   '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-bottom:10px">'
+    +     _engTile(d.active_1d, 'active today', '#FAECE7', '#993C1D', 'People who did anything in the app today')
+    +     _engTile(d.active_7d, 'last 7 days', '#FAECE7', '#993C1D', 'Distinct people active in the last 7 days')
+    +     _engTile(d.active_30d, 'last 30 days', '#FAECE7', '#993C1D', 'Distinct people active in the last 30 days')
+    +   '</div>'
+
+    +   '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-bottom:12px">'
+    +     _engTile(d.returning_30d, 'came back', '#D6F0EA', '#1F7268', 'Active on two or more different days in the last 30')
+    +     _engTile(d.one_day_only_30d, 'one day only', '#FFF3D6', '#B57F0F', 'Showed up on exactly one day in the last 30')
+    +     _engTile(medLabel, 'median days', '#D9BEEC55', '#6B4E8E', 'Median number of days active, among people seen in the last 30 days')
+    +   '</div>'
+
+    // The two things worth watching over time: are people coming back, and
+    // are they making anything. Side by side, because one without the other
+    // is the interesting case.
+    +   '<div style="font-size:10px;font-weight:800;letter-spacing:0.12em;text-transform:uppercase;color:#5F5E5A;margin-bottom:4px">People active, by week</div>'
+    +   '<div style="display:flex;gap:3px;align-items:flex-end;margin-bottom:2px">'
+    +     weeks.map(function(w) { return _engBar(Number(w.people) || 0, maxPeople, '#D85A30'); }).join('')
+    +   '</div>'
+    +   '<div style="display:flex;justify-content:space-between;font-size:9px;color:#A8A69E;margin-bottom:12px">'
+    +     '<span>' + (weeks.length ? escapeHtml(new Date(weeks[0].week + 'T00:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' })) : '') + '</span>'
+    +     '<span>peak ' + maxPeople + '</span>'
+    +     '<span>this week</span>'
+    +   '</div>'
+
+    +   '<div style="font-size:10px;font-weight:800;letter-spacing:0.12em;text-transform:uppercase;color:#5F5E5A;margin-bottom:4px">Lists saved, by week</div>'
+    +   '<div style="display:flex;gap:3px;align-items:flex-end;margin-bottom:2px">'
+    +     weeks.map(function(w) { return _engBar(Number(w.lists_saved) || 0, maxLists, '#1F7268'); }).join('')
+    +   '</div>'
+    +   '<div style="display:flex;justify-content:space-between;font-size:9px;color:#A8A69E;margin-bottom:12px">'
+    +     '<span>' + (weeks.length ? escapeHtml(new Date(weeks[0].week + 'T00:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' })) : '') + '</span>'
+    +     '<span>peak ' + maxLists + '</span>'
+    +     '<span>this week</span>'
+    +   '</div>'
+
+    +   '<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:10px">'
+    +     _engTile(d.lists_30d, 'lists saved (30d)', '#F1EFE8', '#2C2C2A', 'Saves recorded in the last 30 days, excluding internal accounts')
+    +     _engTile(d.people_ever + ' / ' + d.profiles_total, 'ever seen / signed up', '#F1EFE8', '#2C2C2A', 'People who have produced any event, out of all non-internal accounts')
+    +   '</div>'
+
+    // Every caveat that would otherwise make these numbers quietly wrong.
+    +   '<div style="font-size:10px;color:#888780;line-height:1.6;border-top:1px solid #F1EFE8;padding-top:8px">'
+    +     '<strong>Counted as person-days, not events.</strong> One person using the app '
+    +     'five times in a day counts once. Raw event counts run about 100&times; higher '
+    +     'because the app logs a sign-in whenever it restores a session.'
+    +     (Number(d.internal_active_30d) > 0
+        ? '<br>Excludes ' + d.internal_active_30d + ' internal account'
+          + (Number(d.internal_active_30d) === 1 ? '' : 's') + ' (the nightly QA suite), '
+          + 'so these are lower than the Users tab.'
+        : '')
+    +     (d.first_event_on
+        ? '<br>Analytics start ' + escapeHtml(new Date(d.first_event_on + 'T00:00:00').toLocaleDateString())
+          + ' &mdash; the app is older, so the first bar is not the beginning.'
+        : '')
+    +   '</div>'
+    + '</div>';
+
+  el.innerHTML = html;
+}
+
 async function renderAdminInsights(el) {
   el.innerHTML = '<div style="padding:20px;text-align:center;color:#888;font-size:12px">Loading insights…</div>';
   try {
+    // Engagement first: "are people using this" comes before "what are they
+    // making". Rendered into its own host so a failure in either half cannot
+    // blank the other.
+    el.innerHTML = '<div id="admin-engagement" style="padding:12px 12px 0"></div><div id="admin-category-insights"></div>';
+    renderAdminEngagement(document.getElementById('admin-engagement'));
+    el = document.getElementById('admin-category-insights');
     var analytics = await getListAnalytics();
     // Load admin-defined category names + weekly-list category names so we can exclude them
     var [catsRes, weeklyRes] = await Promise.all([
@@ -15305,7 +15424,9 @@ async function renderAdminInsights(el) {
       + '<div style="margin-top:14px;text-align:center"><button class="btn-secondary" style="width:auto;padding:6px 14px;font-size:11px" onclick="_adminAnalyticsCache=null;renderAdmin()">↻ Refresh now</button></div>'
       + '</div>';
   } catch(e) {
-    el.innerHTML = '<div style="padding:20px;color:#A32D2D">Error: ' + escapeHtml(e.message || String(e)) + '</div>';
+    // `el` was re-pointed at the category host above, so this error replaces
+    // only that half. The engagement card renders independently and survives.
+    if (el) el.innerHTML = '<div style="padding:20px;color:#A32D2D">Error: ' + escapeHtml(e.message || String(e)) + '</div>';
   }
 }
 
