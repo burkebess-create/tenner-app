@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="service_desc">Opens My Home whenever you press the Home button on your remote, instead of the built-in Google TV home screen, and asks for your PIN when a locked app opens. It only watches for the home screen opening; it does not read anything on screen.</string>
+</resources>

@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>My Home – TV preview</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #2a2a2e; font-family: Roboto, "Segoe UI", system-ui, sans-serif; }
+  body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; }
+  .help { color: #bbb; font-size: 13px; text-align: center; }
+  .bezel { background: #050505; padding: 10px; border-radius: 6px; box-shadow: 0 20px 50px rgba(0,0,0,.5); }
+  /* The TV screen is 960×540 "dp", the same units the app uses; scaled to fit the window. */
+  .screen { width: 960px; height: 540px; background: rgb(12,12,15); position: relative; overflow: hidden; transform-origin: top left; }
+  .ring { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
+  .track { position: absolute; width: 330px; height: 330px; left: -165px; top: -165px; border-radius: 50%; border: 1.5px solid rgba(255,255,255,.11); box-sizing: border-box; }
+  .center { position: absolute; width: 200px; left: -100px; top: -28px; text-align: center; }
+  .center .big { color: #fff; font-size: 28px; font-weight: 500; }
+  .center .sub { color: rgba(255,255,255,.43); font-size: 13px; margin-top: 6px; }
+  .tile { position: absolute; width: 100px; height: 100px; margin: -50px 0 0 -50px; cursor: pointer; }
+  .tile .card { width: 100px; height: 100px; border-radius: 50%; background: rgb(32,32,38);
+          display: flex; align-items: center; justify-content: center; transition: transform .16s, box-shadow .16s; }
+  .tile.focus .card { transform: scale(1.18); box-shadow: 0 0 0 3px #fff, 0 12px 26px rgba(0,0,0,.6); }
+  .logo { width: 58px; height: 58px; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-weight: 800; }
+  .l-netflix { background:#000; color:#e50914; font: 900 40px/1 Arial, sans-serif; }
+  .l-youtube { background:#fff; } .l-youtube span { background:#ff0000; color:#fff; border-radius:8px; padding:5px 9px; font-size:18px; }
+  .l-disney { background: linear-gradient(135deg,#0b1a52,#1a3a8f); color:#fff; font: italic 700 18px/1 Georgia, serif; }
+  .l-hulu { background:#1ce783; color:#0b0c0f; font: 800 18px/1 Arial, sans-serif; }
+  .l-peacock { background:#000; color:#fff; font: 800 30px/1 Arial, sans-serif; }
+  .l-peacock i { color:#f5b700; font-style:normal; font-size:22px; }
+  .l-prime { background:#00a8e1; color:#fff; font: 700 16px/1 Arial, sans-serif; }
+  .l-byu { background:#002e5d; color:#fff; font: 800 13px/1 Arial, sans-serif; }
+  .b-all { color: #fff; font-size: 34px; }
+  .hint { position: absolute; top: 24px; left: 0; right: 0; text-align: center; color: rgba(255,255,255,.59); font-size: 13px; }
+  /* Placeholder banners: on the TV each app shows its own official banner art here. */
+  .b-netflix { background: #000; color: #e50914; font: 800 26px/1 Arial, sans-serif; letter-spacing: 1px; }
+  .b-youtube { background: #fff; color: #212121; font: 700 22px/1 Arial, sans-serif; }
+  .b-youtube span { display:inline-block; background:#ff0000; color:#fff; border-radius:6px; padding:3px 7px; margin-right:6px; font-size:14px; }
+  .b-disney { background: linear-gradient(135deg,#0b1a52,#1a3a8f); color: #fff; font: italic 700 26px/1 Georgia, serif; }
+  .b-hulu { background: #0b0c0f; color: #1ce783; font: 800 30px/1 Arial, sans-serif; }
+  .b-all { color: #fff; font-size: 34px; }
+  /* All apps panel */
+  .panel { position: absolute; inset: 0; background: rgb(12,12,15); padding: 32px 48px 16px; box-sizing: border-box; display: none; }
+  .panel.open { display: block; }
+  .panel h1 { margin: 0; color: #fff; font-size: 22px; font-weight: 500; }
+  .grid { max-height: 440px; overflow-y: auto; scrollbar-width: none; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 20px; padding: 20px 8px; }
+  .cell { cursor: pointer; transition: transform .12s; }
+  .cell .card { width: 100%; height: 84px; border-radius: 10px; font-size: 18px; background: rgb(32,32,38); display: flex; align-items: center; justify-content: center; overflow: hidden; box-sizing: border-box; }
+  .cell .icon { width: 48px; height: 48px; border-radius: 10px; display:flex; align-items:center; justify-content:center; color:#fff; font-weight:700; }
+  .cell .name { margin-top: 8px; color: rgba(255,255,255,.86); font-size: 13px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cell.focus { transform: scale(1.08); }
+  .cell.focus .card { box-shadow: 0 0 0 3px #fff; }
+  .pin { position: absolute; inset: 0; background: rgb(12,12,15); display: none; flex-direction: column; align-items: center; justify-content: center; }
+  .pin.open { display: flex; }
+  .pin h2 { color: #fff; font-size: 24px; font-weight: 500; margin: 0; }
+  .pin .dots { color: #fff; font-size: 26px; letter-spacing: 14px; margin-top: 18px; }
+  .pin .msg { color: rgb(255,120,120); font-size: 13px; height: 26px; line-height: 26px; }
+  .pad { display: grid; grid-template-columns: repeat(3, 64px); gap: 16px; }
+  .key { width: 64px; height: 64px; border-radius: 50%; background: rgb(32,32,38); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 22px; cursor: pointer; transition: transform .1s; }
+  .key.small { font-size: 13px; }
+  .key.focus { box-shadow: 0 0 0 3px #fff; transform: scale(1.1); }
+  .sub { color: rgba(255,255,255,.47); font-size: 13px; margin-top: 2px; }
+  .controls { display: flex; gap: 10px; }
+  .controls button { background: #3a3a40; color: #eee; border: 0; border-radius: 6px; padding: 6px 12px; font-size: 13px; cursor: pointer; }
+</style>
+</head>
+<body>
+<div class="help">Preview of the “My Home” TV screen. Use the <b>arrow keys</b> like your remote (→ ↓ go clockwise, ← ↑ go counterclockwise), <b>Enter</b> to select and <b>Esc</b> for Back. You can also click.</div>
+<div class="bezel"><div class="wrap"><div class="screen" id="screen">
+  <div class="ring" id="ring">
+    <div class="track"></div>
+    <div class="center"><div class="big" id="centerName">Netflix</div><div class="sub">OK to open</div></div>
+    <div class="tile" data-name="Netflix"><div class="card"><div class="logo l-netflix">N</div></div></div>
+    <div class="tile" data-name="Disney+"><div class="card"><div class="logo l-disney">D+</div></div></div>
+    <div class="tile" data-name="Peacock TV"><div class="card"><div class="logo l-peacock">P<i>•</i></div></div></div>
+    <div class="tile" data-name="Prime Video"><div class="card"><div class="logo l-prime">prime</div></div></div>
+    <div class="tile" data-name="Hulu"><div class="card"><div class="logo l-hulu">hulu</div></div></div>
+    <div class="tile" data-name="BYU TV"><div class="card"><div class="logo l-byu">BYUtv</div></div></div>
+    <div class="tile" data-name="All apps" data-all><div class="card b-all">⋯</div></div>
+  </div>
+  <div class="hint" id="hint">Tip: open All apps → "Make Home button open this screen" to replace the Google TV home screen.</div>
+  <div class="panel" id="panel"><h1>All apps</h1><div class="sub">Hold OK on an app to lock or unlock it</div><div class="grid" id="grid"></div></div>
+  <div class="pin" id="pin"><h2 id="pinTitle">Enter PIN to open YouTube</h2><div class="dots" id="dots">○○○○</div><div class="msg" id="pinMsg"></div><div class="pad" id="pad"></div></div>
+</div></div></div>
+<div class="controls">
+  <button id="toggleHint">Hide the setup tip (as after setup)</button>
+</div>
+<script>
+  // Sample installed apps; on the TV this list comes from what's actually installed.
+  const apps = [
+    ["Input: Blu-ray player", "#455a64"], ["Input: HDMI 3", "#455a64"], ["Disney+", "#1a3a8f", true], ["Downloader", "#f57c00"], ["Google Play Store", "#34a853"], ["Hulu", "#1ce783", true], ["Instagram", "#c13584", false, true],
+    ["Live TV", "#555"], ["Netflix", "#e50914", true], ["Prime Video", "#00a8e1"], ["Spotify", "#1db954"],
+    ["TCL Channel", "#d32f2f"], ["YouTube", "#ff0000", true, true], ["Settings", "#607d8b", false, true], ["Change app-lock PIN", "#37474f"], ["Make Home button open this screen", "#455a64"]
+  ];
+  const grid = document.getElementById('grid');
+  for (const [name, color, banner, locked] of apps) {
+    const c = document.createElement('div'); c.className = 'cell';
+    const inner = banner ? `<div class="card" style="background:${color};color:#fff;font-weight:700">${name}</div>`
+                         : `<div class="card"><div class="icon" style="background:${color}">${name[0]}</div></div>`;
+    c.innerHTML = inner + `<div class="name">${locked ? '🔒 ' : ''}${name}</div>`;
+    c.dataset.name = name; if (locked) c.dataset.locked = '1';
+    grid.appendChild(c);
+  }
+  const pinEl = document.getElementById('pin'), pad = document.getElementById('pad');
+  const keys = ['1','2','3','4','5','6','7','8','9','Cancel','0','⌫']; let pi = 0, entry = '';
+  keys.forEach((k, i) => { const d = document.createElement('div'); d.className = 'key' + (k.length > 1 ? ' small' : ''); d.textContent = k;
+    d.onclick = () => { pi = i; press(k); render(); }; pad.appendChild(d); });
+  const keyEls = [...pad.children];
+  function openPin(name) { document.getElementById('pinTitle').textContent = 'Enter PIN to open ' + name;
+    document.getElementById('pinMsg').textContent = '(Preview: any 4 digits unlock. 0000 shows a wrong PIN.)'; entry = ''; pi = 0; pinEl.classList.add('open'); dots(); }
+  function dots() { document.getElementById('dots').textContent = '●'.repeat(entry.length) + '○'.repeat(4 - entry.length); }
+  function press(k) {
+    if (k === 'Cancel') { pinEl.classList.remove('open'); panel.classList.remove('open'); fi = 0; return; }
+    if (k === '⌫') { entry = entry.slice(0, -1); dots(); return; }
+    if (entry.length >= 4) return; entry += k; dots();
+    if (entry.length === 4) setTimeout(() => {
+      if (entry === '0000') { document.getElementById('pinMsg').textContent = 'Wrong PIN'; entry = ''; dots(); }
+      else { pinEl.classList.remove('open'); flash('Unlocked: the app would open now'); }
+      render(); }, 150);
+  }
+  function flash(t) { const m = document.createElement('div'); m.textContent = t;
+    m.style.cssText = 'position:absolute;bottom:30px;left:50%;transform:translateX(-50%);background:#333;color:#fff;padding:8px 16px;border-radius:20px;font-size:13px';
+    document.getElementById('screen').appendChild(m); setTimeout(() => m.remove(), 1600); }
+  const tiles = [...document.querySelectorAll('.tile')], cells = [...document.querySelectorAll('.cell')];
+  const panel = document.getElementById('panel');
+  let fi = 0, gi = 0;
+  tiles.forEach((t, i) => { const a = (-90 + i * 360 / tiles.length) * Math.PI / 180;
+    t.style.left = Math.cos(a) * 165 + 'px'; t.style.top = Math.sin(a) * 165 + 'px'; });
+  function render() {
+    tiles.forEach((t, i) => t.classList.toggle('focus', !panel.classList.contains('open') && i === fi));
+    document.getElementById('centerName').textContent = tiles[fi].dataset.name;
+    cells.forEach((c, i) => c.classList.toggle('focus', panel.classList.contains('open') && !pinEl.classList.contains('open') && i === gi));
+    keyEls.forEach((k, i) => k.classList.toggle('focus', pinEl.classList.contains('open') && i === pi));
+  }
+  function select() {
+    if (panel.classList.contains('open')) { if (cells[gi].dataset.locked) openPin(cells[gi].dataset.name); render(); return; }
+    if (tiles[fi].hasAttribute('data-all')) { panel.classList.add('open'); gi = 0; }
+    render();
+  }
+  tiles.forEach((t, i) => t.onclick = () => { fi = i; render(); select(); });
+  cells.forEach((c, i) => c.onclick = () => { gi = i; select(); render(); });
+  document.addEventListener('keydown', e => {
+    if (pinEl.classList.contains('open')) {
+      if (/^[0-9]$/.test(e.key)) press(e.key);
+      else if (e.key === 'Enter') press(keys[pi]);
+      else if (e.key === 'Escape') press('Cancel');
+      else if (e.key === 'Backspace') press('⌫');
+      else if (e.key === 'ArrowRight' && pi % 3 < 2) pi++;
+      else if (e.key === 'ArrowLeft' && pi % 3 > 0) pi--;
+      else if (e.key === 'ArrowDown' && pi < 9) pi += 3;
+      else if (e.key === 'ArrowUp' && pi > 2) pi -= 3;
+      else return;
+      e.preventDefault(); render(); return;
+    }
+    const open = panel.classList.contains('open');
+    if (e.key === 'Escape' || e.key === 'Backspace') { panel.classList.remove('open'); fi = tiles.length - 1; }
+    else if (e.key === 'Enter') select();
+    else if (!open && (e.key === 'ArrowRight' || e.key === 'ArrowDown')) fi = (fi + 1) % tiles.length;
+    else if (!open && (e.key === 'ArrowLeft' || e.key === 'ArrowUp')) fi = (fi - 1 + tiles.length) % tiles.length;
+    else if (open && e.key === 'ArrowRight') gi = Math.min(gi + 1, cells.length - 1);
+    else if (open && e.key === 'ArrowLeft') gi = Math.max(gi - 1, 0);
+    else if (open && e.key === 'ArrowDown') gi = Math.min(gi + 5, cells.length - 1);
+    else if (open && e.key === 'ArrowUp') gi = Math.max(gi - 5, 0);
+    else return;
+    e.preventDefault(); render();
+  });
+  document.getElementById('toggleHint').onclick = e => {
+    const h = document.getElementById('hint'); const hidden = h.style.display === 'none';
+    h.style.display = hidden ? '' : 'none';
+    e.target.textContent = hidden ? 'Hide the setup tip (as after setup)' : 'Show the setup tip';
+  };
+  function fit() {
+    const s = Math.min((innerWidth - 40) / 960, (innerHeight - 120) / 540);
+    const scr = document.getElementById('screen');
+    scr.style.transform = `scale(${s})`;
+    scr.parentElement.style.width = 960 * s + 'px'; scr.parentElement.style.height = 540 * s + 'px';
+  }
+  addEventListener('resize', fit); fit(); render();
+</script>
+</body>
+</html>
