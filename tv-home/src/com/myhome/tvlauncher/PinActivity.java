@@ -24,7 +24,8 @@ public class PinActivity extends Activity {
     static final String EXTRA_MODE = "mode";        // one of the MODE_ values
     static final String EXTRA_PKG = "pkg";          // the app being opened or (un)locked
     static final String EXTRA_THEN = "then";        // what to open after a successful unlock
-    static final String MODE_UNLOCK = "unlock", MODE_TOGGLE = "toggle", MODE_CHANGE = "change", MODE_SETUP = "setup";
+    static final String MODE_UNLOCK = "unlock", MODE_TOGGLE = "toggle", MODE_CHANGE = "change", MODE_SETUP = "setup",
+            MODE_VERIFY = "verify";
 
     static volatile boolean showing;
 
@@ -44,6 +45,11 @@ public class PinActivity extends Activity {
         if (pkg != null) i.putExtra(EXTRA_PKG, pkg);
         if (then != null) i.putExtra(EXTRA_THEN, then);
         return i;
+    }
+
+    /** For startActivityForResult: just checks the PIN (creating one first if none is set). */
+    static Intent verifyIntent(Context c) {
+        return new Intent(c, PinActivity.class).putExtra(EXTRA_MODE, MODE_VERIFY);
     }
 
     private int dp(float v) { return Math.round(v * getResources().getDisplayMetrics().density); }
@@ -142,6 +148,8 @@ public class PinActivity extends Activity {
             title.setText("Enter PIN to open " + appName);
         } else if (MODE_TOGGLE.equals(mode)) {
             title.setText("Enter PIN to " + (AppLock.isLocked(this, pkg) ? "unlock " : "lock ") + appName);
+        } else if (MODE_VERIFY.equals(mode)) {
+            title.setText("Enter your PIN");
         } else {
             title.setText("Enter your current PIN");
         }
@@ -199,6 +207,11 @@ public class PinActivity extends Activity {
     }
 
     private void succeed() {
+        if (MODE_VERIFY.equals(mode)) {
+            setResult(RESULT_OK);
+            finish();
+            return;
+        }
         if (MODE_TOGGLE.equals(mode)) {
             boolean nowLocked = !AppLock.isLocked(this, pkg);
             AppLock.setLocked(this, pkg, nowLocked);
@@ -224,6 +237,11 @@ public class PinActivity extends Activity {
     }
 
     private void cancel() {
+        if (MODE_VERIFY.equals(mode)) {
+            setResult(RESULT_CANCELED);
+            finish();
+            return;
+        }
         // Go back to the home screen, not to the locked app that may be sitting underneath.
         startActivity(new Intent(this, HomeActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         finish();
