@@ -10,6 +10,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
 import android.text.TextUtils;
+import android.util.Log;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
@@ -29,6 +30,10 @@ public class HomeButtonService extends AccessibilityService {
     private final Set<String> systemHomes = new HashSet<>();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private Runnable pendingLockCheck;
+    private Runnable pendingHomeCheck;
+    /** The activity class names of the built-in home screens (not their other screens, like Settings panels). */
+    private final Set<String> homeClasses = new HashSet<>();
+    static final String TAG = "MyHome";
 
     @Override
     protected void onServiceConnected() {
@@ -46,6 +51,13 @@ public class HomeButtonService extends AccessibilityService {
                 systemHomes.add(pkg);
             }
         }
+        homeClasses.clear();
+        for (ResolveInfo ri : homes) {
+            if (!systemHomes.contains(ri.activityInfo.packageName)) continue;
+            homeClasses.add(ri.activityInfo.name);
+            if (ri.activityInfo.targetActivity != null) homeClasses.add(ri.activityInfo.targetActivity);
+        }
+        Log.i(TAG, "connected; homes=" + systemHomes + " homeClasses=" + homeClasses);
     }
 
     @Override
@@ -55,6 +67,8 @@ public class HomeButtonService extends AccessibilityService {
         if (cs == null) return;
         String pkg = cs.toString();
         if (pkg.equals(getPackageName())) return;
+        final String cls = event.getClassName() == null ? "" : event.getClassName().toString();
+        Log.i(TAG, "window: " + pkg + " / " + cls);
 
         // A locked app came to the front some other way (voice search, casting, another launcher):
         // cover it with the PIN screen.
@@ -68,7 +82,11 @@ public class HomeButtonService extends AccessibilityService {
                     pendingLockCheck = null;
                     if (PinActivity.showing || !AppLock.needsPin(HomeButtonService.this, target)) return;
                     String front = frontPackage();
-                    if (front != null && !front.equals(target)) return;
+                    if (front != null && !front.equals(target)) {
+                        Log.i(TAG, target + " is not in front (" + front + "), no PIN");
+                        return;
+                    }
+                    Log.i(TAG, "asking PIN for " + target);
                     startActivity(PinActivity.intent(HomeButtonService.this, PinActivity.MODE_UNLOCK, target, null));
                 }
             };
@@ -80,11 +98,36 @@ public class HomeButtonService extends AccessibilityService {
             handler.removeCallbacks(pendingLockCheck);
             pendingLockCheck = null;
         }
-        if (!systemHomes.contains(pkg)) return;
-        Intent i = new Intent(this, HomeActivity.class)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
-                        | Intent.FLAG_ACTIVITY_NO_ANIMATION);
-        startActivity(i);
+        if (!systemHomes.contains(pkg)) {
+            // Another app came to the front: forget any pending switch to My Home.
+            if (pendingHomeCheck != null) {
+                handler.removeCallbacks(pendingHomeCheck);
+                pendingHomeCheck = null;
+            }
+            return;
+        }
+        // The Google TV home app also runs other screens (parts of Settings, for one). Only take over
+        // its actual home screen.
+        if (!homeClasses.isEmpty() && cls.startsWith(pkg) && !homeClasses.contains(cls)) {
+            Log.i(TAG, "not the home screen itself, leaving it: " + cls);
+            return;
+        }
+        if (pendingHomeCheck != null) handler.removeCallbacks(pendingHomeCheck);
+        pendingHomeCheck = new Runnable() {
+            @Override public void run() {
+                pendingHomeCheck = null;
+                String front = frontPackage();
+                if (front != null && !systemHomes.contains(front)) {
+                    Log.i(TAG, "home screen is behind " + front + ", leaving it");
+                    return;
+                }
+                Log.i(TAG, "built-in home screen in front: opening My Home");
+                startActivity(new Intent(HomeButtonService.this, HomeActivity.class)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                                | Intent.FLAG_ACTIVITY_NO_ANIMATION));
+            }
+        };
+        handler.postDelayed(pendingHomeCheck, 300);
     }
 
     /** Package name of the app window that is in front right now, or null if it can't be told. */
