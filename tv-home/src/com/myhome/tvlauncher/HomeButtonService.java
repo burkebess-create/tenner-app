@@ -12,8 +12,6 @@ import android.provider.Settings;
 import android.text.TextUtils;
 import android.util.Log;
 import android.view.accessibility.AccessibilityEvent;
-import android.view.accessibility.AccessibilityNodeInfo;
-import android.view.accessibility.AccessibilityWindowInfo;
 
 import java.util.HashSet;
 import java.util.List;
@@ -23,7 +21,7 @@ import java.util.Set;
  * Google TV doesn't let you pick a different home screen, so this service watches for the built-in
  * home screen coming to the front (Home button, boot, closing an app) and opens My Home instead.
  * It also puts up the PIN screen when a locked app opens. It only looks at which app's window
- * opened and which app is in front; it never reads what is on screen.
+ * opened; it never reads what is on screen.
  */
 public class HomeButtonService extends AccessibilityService {
 
@@ -31,6 +29,8 @@ public class HomeButtonService extends AccessibilityService {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private Runnable pendingLockCheck;
     private Runnable pendingHomeCheck;
+    /** The app Android most recently reported coming to the front (our own screens included). */
+    private volatile String lastPkg;
     /** The activity class names of the built-in home screens (not their other screens, like Settings panels). */
     private final Set<String> homeClasses = new HashSet<>();
     static final String TAG = "MyHome";
@@ -66,9 +66,10 @@ public class HomeButtonService extends AccessibilityService {
         CharSequence cs = event.getPackageName();
         if (cs == null) return;
         String pkg = cs.toString();
-        if (pkg.equals(getPackageName())) return;
         final String cls = event.getClassName() == null ? "" : event.getClassName().toString();
         Log.i(TAG, "window: " + pkg + " / " + cls);
+        lastPkg = pkg;
+        if (pkg.equals(getPackageName())) return;
 
         // A locked app came to the front some other way (voice search, casting, another launcher):
         // cover it with the PIN screen.
@@ -81,7 +82,7 @@ public class HomeButtonService extends AccessibilityService {
                 @Override public void run() {
                     pendingLockCheck = null;
                     if (PinActivity.showing || !AppLock.needsPin(HomeButtonService.this, target)) return;
-                    String front = frontPackage();
+                    String front = lastPkg;
                     if (front != null && !front.equals(target)) {
                         Log.i(TAG, target + " is not in front (" + front + "), no PIN");
                         return;
@@ -116,7 +117,7 @@ public class HomeButtonService extends AccessibilityService {
         pendingHomeCheck = new Runnable() {
             @Override public void run() {
                 pendingHomeCheck = null;
-                String front = frontPackage();
+                String front = lastPkg;
                 if (front != null && !systemHomes.contains(front)) {
                     Log.i(TAG, "home screen is behind " + front + ", leaving it");
                     return;
@@ -128,21 +129,6 @@ public class HomeButtonService extends AccessibilityService {
             }
         };
         handler.postDelayed(pendingHomeCheck, 300);
-    }
-
-    /** Package name of the app window that is in front right now, or null if it can't be told. */
-    private String frontPackage() {
-        try {
-            for (AccessibilityWindowInfo w : getWindows()) {
-                if (w.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) continue;
-                if (!w.isActive() && !w.isFocused()) continue;
-                AccessibilityNodeInfo root = w.getRoot();
-                if (root != null && root.getPackageName() != null) return root.getPackageName().toString();
-            }
-            AccessibilityNodeInfo root = getRootInActiveWindow();
-            if (root != null && root.getPackageName() != null) return root.getPackageName().toString();
-        } catch (Exception ignored) { }
-        return null;
     }
 
     @Override
