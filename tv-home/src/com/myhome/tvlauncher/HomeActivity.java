@@ -932,17 +932,16 @@ public class HomeActivity extends Activity {
     // ---------- Switching to the normal Google TV home ----------
 
     private void chooseNormalMode() {
+        // App locks always stay on while the Google TV home screen is in use.
         final String[] labels = {
-                "Google TV home for 1 hour (app locks stay on)",
-                "Google TV home until I switch back (app locks stay on)",
-                "Everything normal for 1 hour (no app locks)",
-                "Everything normal until I switch back (no app locks)",
+                "Google TV home for 1 hour",
+                "Google TV home until I switch back",
         };
         final long hour = 60 * 60 * 1000L;
-        final long[] durations = {hour, Pause.FOREVER, hour, Pause.FOREVER};
-        final boolean[] locks = {false, false, true, true};
+        final long[] durations = {hour, Pause.FOREVER};
+        final boolean[] locks = {false, false};
         new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle("Switch to the normal Google TV home screen")
+                .setTitle("Switch to Google TV home (app locks stay on)")
                 .setItems(labels, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int which) {
                         Pause.start(HomeActivity.this, durations[which], locks[which]);
