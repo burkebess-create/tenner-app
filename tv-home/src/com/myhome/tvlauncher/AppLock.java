@@ -62,6 +62,7 @@ final class AppLock {
     /** True if opening this app right now should ask for the PIN. */
     static synchronized boolean needsPin(Context c, String pkg) {
         if (!isLocked(c, pkg)) return false;
+        if (Pause.locksPaused(c)) return false;
         Long t = unlockedAt.get(pkg);
         return t == null || System.currentTimeMillis() - t > UNLOCK_MAX_MS;
     }

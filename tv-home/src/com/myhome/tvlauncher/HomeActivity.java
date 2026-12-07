@@ -188,6 +188,11 @@ public class HomeActivity extends Activity {
     protected void onResume() {
         super.onResume();
         AppLock.relockAll();
+        if (Pause.homePaused(this) && Pause.age(this) > 4000) {
+            // Opening My Home while switched to Google TV home turns My Home back on.
+            Pause.end(this);
+            Toast.makeText(this, "Welcome back: My Home is on again", Toast.LENGTH_SHORT).show();
+        }
         refresh();
         if (!AppLock.hasPin(this) && !askedForPin) {
             askedForPin = true;
@@ -608,6 +613,18 @@ public class HomeActivity extends Activity {
         homeBtn.intent = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         out.add(homeBtn);
 
+        Item normal = new Item();
+        normal.key = "fixed:normal";
+        normal.fixed = true;
+        normal.label = "Switch to Google TV home (PIN)";
+        normal.icon = getDrawable(android.R.drawable.ic_menu_rotate);
+        normal.action = new Runnable() {
+            @Override public void run() {
+                requirePin(new Runnable() { @Override public void run() { chooseNormalMode(); } });
+            }
+        };
+        out.add(normal);
+
         if (hiddenCount > 0) {
             Item hiddenApps = new Item();
             hiddenApps.key = "fixed:hidden";
@@ -910,6 +927,56 @@ public class HomeActivity extends Activity {
             return true;
         }
         return super.onKeyDown(keyCode, event);
+    }
+
+    // ---------- Switching to the normal Google TV home ----------
+
+    private void chooseNormalMode() {
+        final String[] labels = {
+                "Google TV home for 1 hour (app locks stay on)",
+                "Google TV home until I switch back (app locks stay on)",
+                "Everything normal for 1 hour (no app locks)",
+                "Everything normal until I switch back (no app locks)",
+        };
+        final long hour = 60 * 60 * 1000L;
+        final long[] durations = {hour, Pause.FOREVER, hour, Pause.FOREVER};
+        final boolean[] locks = {false, false, true, true};
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Switch to the normal Google TV home screen")
+                .setItems(labels, new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int which) {
+                        Pause.start(HomeActivity.this, durations[which], locks[which]);
+                        Toast.makeText(HomeActivity.this,
+                                "To come back, open My Home from your apps", Toast.LENGTH_LONG).show();
+                        openSystemHome();
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    /** Open the TV's own home screen (Google TV), not My Home. */
+    private void openSystemHome() {
+        PackageManager pm = getPackageManager();
+        Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
+        ResolveInfo pick = null;
+        for (ResolveInfo ri : pm.queryIntentActivities(home, PackageManager.MATCH_DEFAULT_ONLY)) {
+            String pkg = ri.activityInfo.packageName;
+            if (pkg.equals(getPackageName()) || pkg.contains("settings")) continue;
+            if (pick == null || pkg.equals("com.google.android.apps.tv.launcherx")) pick = ri;
+        }
+        if (pick == null) {
+            Toast.makeText(this, "Couldn't find the Google TV home screen. Press Home on the remote.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        Intent i = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                .setComponent(new ComponentName(pick.activityInfo.packageName, pick.activityInfo.name))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            startActivity(i);
+        } catch (Exception e) {
+            Toast.makeText(this, "Press Home on the remote to go to Google TV", Toast.LENGTH_LONG).show();
+        }
     }
 
     // ---------- Search ----------

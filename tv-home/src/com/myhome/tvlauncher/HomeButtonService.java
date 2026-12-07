@@ -107,6 +107,10 @@ public class HomeButtonService extends AccessibilityService {
             }
             return;
         }
+        if (Pause.homePaused(this)) {
+            Log.i(TAG, "paused: leaving the Google TV home screen alone");
+            return;
+        }
         // The Google TV home app also runs other screens (parts of Settings, for one). Only take over
         // its actual home screen.
         if (!homeClasses.isEmpty() && cls.startsWith(pkg) && !homeClasses.contains(cls)) {
