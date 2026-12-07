@@ -10,8 +10,8 @@
   .bezel { background: #050505; padding: 10px; border-radius: 6px; box-shadow: 0 20px 50px rgba(0,0,0,.5); }
   /* The TV screen is 960×540 "dp", the same units the app uses; scaled to fit the window. */
   .screen { width: 960px; height: 540px; background: rgb(12,12,15); position: relative; overflow: hidden; transform-origin: top left; }
-  .ring { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
-  .track { position: absolute; width: 330px; height: 330px; left: -165px; top: -165px; border-radius: 50%; border: 1.5px solid rgba(255,255,255,.11); box-sizing: border-box; }
+  .ring { position: absolute; left: 50%; top: calc(50% + 24px); width: 0; height: 0; }
+  .track { position: absolute; width: 300px; height: 300px; left: -150px; top: -150px; border-radius: 50%; border: 1.5px solid rgba(255,255,255,.11); box-sizing: border-box; }
   .center { position: absolute; width: 200px; left: -100px; top: -28px; text-align: center; }
   .center .big { color: #fff; font-size: 28px; font-weight: 500; }
   .center .sub { color: rgba(255,255,255,.43); font-size: 13px; margin-top: 6px; }
@@ -29,7 +29,11 @@
   .l-prime { background:#00a8e1; color:#fff; font: 700 16px/1 Arial, sans-serif; }
   .l-byu { background:#002e5d; color:#fff; font: 800 13px/1 Arial, sans-serif; }
   .b-all { color: #fff; font-size: 34px; }
-  .hint { position: absolute; top: 24px; left: 0; right: 0; text-align: center; color: rgba(255,255,255,.59); font-size: 13px; }
+  .search { position: absolute; top: 22px; left: 260px; width: 440px; height: 44px; border-radius: 22px; background: rgb(32,32,38); color: rgba(255,255,255,.47); font-size: 15px; line-height: 44px; padding-left: 20px; box-sizing: border-box; }
+  .quick { position: absolute; top: 22px; right: 40px; display: flex; gap: 12px; }
+  .qb { width: 44px; height: 44px; border-radius: 50%; background: rgb(32,32,38); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 20px; }
+  .focusq { box-shadow: 0 0 0 2px #fff; transform: scale(1.12); }
+  .hint { position: absolute; bottom: 12px; left: 0; right: 0; text-align: center; color: rgba(255,255,255,.59); font-size: 13px; }
   /* Placeholder banners: on the TV each app shows its own official banner art here. */
   .b-netflix { background: #000; color: #e50914; font: 800 26px/1 Arial, sans-serif; letter-spacing: 1px; }
   .b-youtube { background: #fff; color: #212121; font: 700 22px/1 Arial, sans-serif; }
@@ -67,7 +71,7 @@
 <div class="bezel"><div class="wrap"><div class="screen" id="screen">
   <div class="ring" id="ring">
     <div class="track"></div>
-    <div class="center"><div class="big" id="centerName">Netflix</div><div class="sub">OK to open</div></div>
+    <div class="center"><div class="big" id="centerName">Netflix</div><div class="sub" id="centerSub">OK to open · Up for search &amp; settings</div></div>
     <div class="tile" data-name="Netflix"><div class="card"><div class="logo l-netflix">N</div></div></div>
     <div class="tile" data-name="Disney+"><div class="card"><div class="logo l-disney">D+</div></div></div>
     <div class="tile" data-name="Peacock TV"><div class="card"><div class="logo l-peacock">P<i>•</i></div></div></div>
@@ -76,6 +80,8 @@
     <div class="tile" data-name="BYU TV"><div class="card"><div class="logo l-byu">BYUtv</div></div></div>
     <div class="tile" data-name="All apps" data-all><div class="card b-all">⋯</div></div>
   </div>
+  <div class="search" id="search">🔍&nbsp; Search movies &amp; shows in all your apps</div>
+  <div class="quick"><div class="qb" id="qset" title="Settings">⚙</div><div class="qb" id="qsw" title="Switch to Google TV home">⇄</div></div>
   <div class="hint" id="hint">Tip: open All apps → "Make Home button open this screen" to replace the Google TV home screen.</div>
   <div class="panel" id="panel"><h1>All apps</h1><div class="sub">Hold OK on an app to lock or unlock it</div><div class="grid" id="grid"></div></div>
   <div class="pin" id="pin"><h2 id="pinTitle">Enter PIN to open YouTube</h2><div class="dots" id="dots">○○○○</div><div class="msg" id="pinMsg"></div><div class="pad" id="pad"></div></div>
@@ -123,7 +129,7 @@
   const panel = document.getElementById('panel');
   let fi = 0, gi = 0;
   tiles.forEach((t, i) => { const a = (-90 + i * 360 / tiles.length) * Math.PI / 180;
-    t.style.left = Math.cos(a) * 165 + 'px'; t.style.top = Math.sin(a) * 165 + 'px'; });
+    t.style.left = Math.cos(a) * 150 + 'px'; t.style.top = Math.sin(a) * 150 + 'px'; });
   function render() {
     tiles.forEach((t, i) => t.classList.toggle('focus', !panel.classList.contains('open') && i === fi));
     document.getElementById('centerName').textContent = tiles[fi].dataset.name;

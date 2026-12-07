@@ -100,6 +100,7 @@ public class HomeActivity extends Activity {
     private TextView panelSub;
     private TextView hint;
     private EditText searchBar;
+    private View settingsBtn, switchBtn;
     private GridView grid;
     private BaseAdapter gridAdapter;
     private final List<Item> gridItems = new ArrayList<>();
@@ -173,6 +174,29 @@ public class HomeActivity extends Activity {
         sbp.topMargin = dp(22);
         root.addView(searchBar, sbp);
 
+        // Quick buttons, top right: Settings and Switch to Google TV home (both ask for the PIN).
+        LinearLayout quick = new LinearLayout(this);
+        quick.setOrientation(LinearLayout.HORIZONTAL);
+        settingsBtn = makeQuickButton(android.R.drawable.ic_menu_preferences, "Settings", new Runnable() {
+            @Override public void run() {
+                requirePin(new Runnable() { @Override public void run() { openSettingsUnlocked(); } });
+            }
+        });
+        switchBtn = makeQuickButton(android.R.drawable.ic_menu_rotate, "Switch to Google TV home", new Runnable() {
+            @Override public void run() {
+                requirePin(new Runnable() { @Override public void run() { chooseNormalMode(); } });
+            }
+        });
+        LinearLayout.LayoutParams qp = new LinearLayout.LayoutParams(dp(44), dp(44));
+        qp.leftMargin = dp(12);
+        quick.addView(settingsBtn, qp);
+        quick.addView(switchBtn, new LinearLayout.LayoutParams(qp));
+        FrameLayout.LayoutParams qlp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.RIGHT);
+        qlp.topMargin = dp(22);
+        qlp.rightMargin = dp(40);
+        root.addView(quick, qlp);
+
         hint = new TextView(this);
         hint.setTextColor(Color.argb(150, 255, 255, 255));
         hint.setTextSize(13);
@@ -212,7 +236,7 @@ public class HomeActivity extends Activity {
     @Override
     public void onBackPressed() {
         if (movingKey != null) { endMove(); return; }
-        if (searchBar.hasFocus()) { focusRing(ringIndex); return; }
+        if (searchBar.hasFocus() || settingsBtn.hasFocus() || switchBtn.hasFocus()) { focusRing(ringIndex); return; }
         // A home screen has nowhere to go "back" to; Back just closes the All apps panel.
         closeAllApps();
     }
@@ -416,7 +440,7 @@ public class HomeActivity extends Activity {
         } else {
             int i = Math.max(0, Math.min(ringIndex, ringItems.size() - 1));
             centerName.setText(ringItems.get(i).label);
-            centerSub.setText(ringIndex == 0 ? "OK to open · Up to search" : "OK to open · hold OK for options");
+            centerSub.setText(ringIndex == 0 ? "OK to open · Up for search & settings" : "OK to open · hold OK for options");
         }
     }
 
@@ -892,13 +916,33 @@ public class HomeActivity extends Activity {
             if (code >= KeyEvent.KEYCODE_DPAD_UP && code <= KeyEvent.KEYCODE_DPAD_RIGHT) return true;
         }
 
+        if (allAppsPanel == null && (settingsBtn.hasFocus() || switchBtn.hasFocus())) {
+            // Top-right buttons: Left/Right between them and the search bar, Down back to the circle.
+            boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
+            if (code == KeyEvent.KEYCODE_DPAD_DOWN) { if (down) focusRing(ringIndex); return true; }
+            if (code == KeyEvent.KEYCODE_DPAD_UP) return true;
+            if (code == KeyEvent.KEYCODE_DPAD_LEFT) {
+                if (down) { if (switchBtn.hasFocus()) settingsBtn.requestFocus(); else searchBar.requestFocus(); }
+                return true;
+            }
+            if (code == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                if (down && settingsBtn.hasFocus()) switchBtn.requestFocus();
+                return true;
+            }
+            return super.dispatchKeyEvent(event);
+        }
         if (allAppsPanel == null && searchBar.hasFocus()) {
-            // From the search bar, Down goes back to the circle; Left/Right move the text cursor.
+            // From the search bar, Down goes back to the circle, Right (at the end of the text) to the
+            // top-right buttons; otherwise Left/Right move the text cursor.
             if (code == KeyEvent.KEYCODE_DPAD_DOWN) {
                 if (event.getAction() == KeyEvent.ACTION_DOWN) focusRing(ringIndex);
                 return true;
             }
             if (code == KeyEvent.KEYCODE_DPAD_UP) return true;
+            if (code == KeyEvent.KEYCODE_DPAD_RIGHT && searchBar.getSelectionEnd() >= searchBar.length()) {
+                if (event.getAction() == KeyEvent.ACTION_DOWN) settingsBtn.requestFocus();
+                return true;
+            }
             return super.dispatchKeyEvent(event);
         }
         // Up from the top circle goes to the search bar.
@@ -927,6 +971,53 @@ public class HomeActivity extends Activity {
             return true;
         }
         return super.onKeyDown(keyCode, event);
+    }
+
+    // ---------- Top-right quick buttons ----------
+
+    private View makeQuickButton(int iconRes, final String label, final Runnable action) {
+        final FrameLayout b = new FrameLayout(this);
+        b.setFocusable(true);
+        final GradientDrawable bg = new GradientDrawable();
+        bg.setShape(GradientDrawable.OVAL);
+        bg.setColor(TILE_BG);
+        b.setBackground(bg);
+        ImageView iv = new ImageView(this);
+        iv.setImageResource(iconRes);
+        iv.setColorFilter(Color.WHITE);
+        b.addView(iv, new FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER));
+        b.setOnFocusChangeListener(new View.OnFocusChangeListener() {
+            @Override public void onFocusChange(View v, boolean hasFocus) {
+                bg.setStroke(hasFocus ? dp(2) : 0, Color.WHITE);
+                b.animate().scaleX(hasFocus ? 1.12f : 1f).scaleY(hasFocus ? 1.12f : 1f).setDuration(120).start();
+                if (centerName == null) return;
+                if (hasFocus) {
+                    centerName.setText(label);
+                    centerSub.setText("OK to open · needs PIN");
+                } else {
+                    updateCenterText();
+                }
+            }
+        });
+        b.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { action.run(); }
+        });
+        return b;
+    }
+
+    /** Settings, after the PIN was just checked: mark it unlocked so the lock doesn't ask again. */
+    private void openSettingsUnlocked() {
+        Item settings = items.get("special:settings");
+        if (settings == null) {
+            settings = new Item();
+            settings.intent = new Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        }
+        if (settings.pkg != null) AppLock.unlock(settings.pkg);
+        try {
+            startActivity(settings.intent);
+        } catch (Exception e) {
+            Toast.makeText(this, "Couldn't open Settings", Toast.LENGTH_SHORT).show();
+        }
     }
 
     // ---------- Switching to the normal Google TV home ----------
