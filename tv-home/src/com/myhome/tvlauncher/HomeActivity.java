@@ -72,6 +72,8 @@ public class HomeActivity extends Activity {
 
     private static final int BG = Color.rgb(12, 12, 15);
     private static final int TILE_BG = Color.rgb(32, 32, 38);
+    /** How much to darken the background picture: 0 = not at all, 255 = black. */
+    private static final int BG_DIM = 105;
     private static final int ACCENT = Color.rgb(64, 156, 255);
 
     // Ring geometry, in dp. The TV screen is about 960 x 540 dp.
@@ -162,6 +164,17 @@ public class HomeActivity extends Activity {
         root.setClipChildren(false);
         setContentView(root);
 
+        // Background picture, darkened a little so the circles and text stay easy to read.
+        ImageView bgImage = new ImageView(this);
+        bgImage.setImageResource(R.drawable.bg_home);
+        bgImage.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        root.addView(bgImage, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        View dim = new View(this);
+        dim.setBackgroundColor(Color.argb(BG_DIM, 0, 0, 0));
+        root.addView(dim, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
         ring = new FrameLayout(this);
         ring.setClipChildren(false);
         root.addView(ring, new FrameLayout.LayoutParams(
@@ -201,6 +214,7 @@ public class HomeActivity extends Activity {
         hint.setTextColor(Color.argb(150, 255, 255, 255));
         hint.setTextSize(13);
         hint.setGravity(Gravity.CENTER);
+        hint.setShadowLayer(dp(4), 0, dp(1), Color.BLACK);
         hint.setText("Tip: open All apps → \"Make Home button open this screen\" to replace the Google TV home screen.");
         FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
@@ -388,11 +402,14 @@ public class HomeActivity extends Activity {
         centerName.setTextSize(26);
         centerName.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         centerName.setGravity(Gravity.CENTER);
+        centerName.setShadowLayer(dp(6), 0, dp(1), Color.argb(220, 0, 0, 0));
         center.addView(centerName);
         centerSub = new TextView(this);
         centerSub.setTextColor(Color.argb(110, 255, 255, 255));
         centerSub.setTextSize(13);
         centerSub.setGravity(Gravity.CENTER);
+        centerSub.setShadowLayer(dp(5), 0, dp(1), Color.argb(230, 0, 0, 0));
+        centerSub.setTextColor(Color.argb(190, 255, 255, 255));
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         sp.topMargin = dp(6);
@@ -440,7 +457,7 @@ public class HomeActivity extends Activity {
         } else {
             int i = Math.max(0, Math.min(ringIndex, ringItems.size() - 1));
             centerName.setText(ringItems.get(i).label);
-            centerSub.setText(ringIndex == 0 ? "OK to open · Up for search & settings" : "OK to open · hold OK for options");
+            centerSub.setText(ringIndex == 0 ? "Up for search & settings" : "OK to open · hold OK for options");
         }
     }
 
@@ -1083,7 +1100,7 @@ public class HomeActivity extends Activity {
         bar.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
         bar.setInputType(android.text.InputType.TYPE_CLASS_TEXT);
         final GradientDrawable bg = new GradientDrawable();
-        bg.setColor(TILE_BG);
+        bg.setColor(Color.argb(220, 32, 32, 38));
         bg.setCornerRadius(dp(22));
         bar.setBackground(bg);
         bar.setOnFocusChangeListener(new View.OnFocusChangeListener() {
