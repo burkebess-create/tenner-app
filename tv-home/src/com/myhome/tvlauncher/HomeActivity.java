@@ -2,6 +2,7 @@ package com.myhome.tvlauncher;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.SearchManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.DialogInterface;
@@ -20,6 +21,10 @@ import android.media.tv.TvInputManager;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.text.TextUtils;
+import android.util.Log;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.EditText;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
@@ -70,7 +75,8 @@ public class HomeActivity extends Activity {
     private static final int ACCENT = Color.rgb(64, 156, 255);
 
     // Ring geometry, in dp. The TV screen is about 960 x 540 dp.
-    private static final int RING_RADIUS = 165;
+    private static final int RING_RADIUS = 150;
+    private static final int RING_SHIFT_DOWN = 24; // makes room for the search bar
 
     /** Something that can be opened: an app, an HDMI input, or a shortcut. */
     private static class Item {
@@ -93,6 +99,7 @@ public class HomeActivity extends Activity {
     private View allAppsPanel;
     private TextView panelSub;
     private TextView hint;
+    private EditText searchBar;
     private GridView grid;
     private BaseAdapter gridAdapter;
     private final List<Item> gridItems = new ArrayList<>();
@@ -158,6 +165,13 @@ public class HomeActivity extends Activity {
         ring.setClipChildren(false);
         root.addView(ring, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        ring.setTranslationY(dp(RING_SHIFT_DOWN));
+
+        searchBar = makeSearchBar();
+        FrameLayout.LayoutParams sbp = new FrameLayout.LayoutParams(dp(440), dp(44),
+                Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        sbp.topMargin = dp(22);
+        root.addView(searchBar, sbp);
 
         hint = new TextView(this);
         hint.setTextColor(Color.argb(150, 255, 255, 255));
@@ -165,8 +179,8 @@ public class HomeActivity extends Activity {
         hint.setGravity(Gravity.CENTER);
         hint.setText("Tip: open All apps → \"Make Home button open this screen\" to replace the Google TV home screen.");
         FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP);
-        hp.topMargin = dp(24);
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+        hp.bottomMargin = dp(12);
         root.addView(hint, hp);
     }
 
@@ -193,6 +207,7 @@ public class HomeActivity extends Activity {
     @Override
     public void onBackPressed() {
         if (movingKey != null) { endMove(); return; }
+        if (searchBar.hasFocus()) { focusRing(ringIndex); return; }
         // A home screen has nowhere to go "back" to; Back just closes the All apps panel.
         closeAllApps();
     }
@@ -396,7 +411,7 @@ public class HomeActivity extends Activity {
         } else {
             int i = Math.max(0, Math.min(ringIndex, ringItems.size() - 1));
             centerName.setText(ringItems.get(i).label);
-            centerSub.setText("OK to open · hold OK for options");
+            centerSub.setText(ringIndex == 0 ? "OK to open · Up to search" : "OK to open · hold OK for options");
         }
     }
 
@@ -860,6 +875,20 @@ public class HomeActivity extends Activity {
             if (code >= KeyEvent.KEYCODE_DPAD_UP && code <= KeyEvent.KEYCODE_DPAD_RIGHT) return true;
         }
 
+        if (allAppsPanel == null && searchBar.hasFocus()) {
+            // From the search bar, Down goes back to the circle; Left/Right move the text cursor.
+            if (code == KeyEvent.KEYCODE_DPAD_DOWN) {
+                if (event.getAction() == KeyEvent.ACTION_DOWN) focusRing(ringIndex);
+                return true;
+            }
+            if (code == KeyEvent.KEYCODE_DPAD_UP) return true;
+            return super.dispatchKeyEvent(event);
+        }
+        // Up from the top circle goes to the search bar.
+        if (allAppsPanel == null && code == KeyEvent.KEYCODE_DPAD_UP && ringIndex == 0 && !ringTiles.isEmpty()) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN) searchBar.requestFocus();
+            return true;
+        }
         // On the circle, Right/Down go clockwise and Left/Up go counterclockwise, wrapping around.
         if (allAppsPanel == null && !ringTiles.isEmpty()) {
             int step = 0;
@@ -881,6 +910,77 @@ public class HomeActivity extends Activity {
             return true;
         }
         return super.onKeyDown(keyCode, event);
+    }
+
+    // ---------- Search ----------
+
+    private EditText makeSearchBar() {
+        final EditText bar = new EditText(this);
+        bar.setSingleLine(true);
+        bar.setHint("🔍  Search movies & shows in all your apps");
+        bar.setHintTextColor(Color.argb(120, 255, 255, 255));
+        bar.setTextColor(Color.WHITE);
+        bar.setTextSize(15);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(20), 0, dp(20), 0);
+        bar.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        bar.setInputType(android.text.InputType.TYPE_CLASS_TEXT);
+        final GradientDrawable bg = new GradientDrawable();
+        bg.setColor(TILE_BG);
+        bg.setCornerRadius(dp(22));
+        bar.setBackground(bg);
+        bar.setOnFocusChangeListener(new View.OnFocusChangeListener() {
+            @Override public void onFocusChange(View v, boolean hasFocus) {
+                bg.setStroke(hasFocus ? dp(2) : 0, Color.WHITE);
+                if (centerName == null) return;
+                if (hasFocus) {
+                    centerName.setText("Search");
+                    centerSub.setText("OK to type · Down to go back");
+                } else {
+                    updateCenterText();
+                }
+            }
+        });
+        bar.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+            @Override public boolean onEditorAction(TextView v, int actionId, KeyEvent e) {
+                boolean submit = actionId == EditorInfo.IME_ACTION_SEARCH || actionId == EditorInfo.IME_ACTION_DONE
+                        || actionId == EditorInfo.IME_ACTION_GO
+                        || (e != null && e.getKeyCode() == KeyEvent.KEYCODE_ENTER && e.getAction() == KeyEvent.ACTION_DOWN);
+                if (!submit) return false;
+                String q = bar.getText().toString().trim();
+                InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+                if (imm != null) imm.hideSoftInputFromWindow(bar.getWindowToken(), 0);
+                if (!q.isEmpty()) {
+                    bar.setText("");
+                    runSearch(q);
+                }
+                return true;
+            }
+        });
+        return bar;
+    }
+
+    /** Hand the search to Google TV's search, which looks across all your streaming apps. */
+    private void runSearch(String q) {
+        PackageManager pm = getPackageManager();
+        Intent[] tries = {
+                new Intent(SearchManager.INTENT_ACTION_GLOBAL_SEARCH).putExtra(SearchManager.QUERY, q),
+                new Intent(Intent.ACTION_SEARCH).setPackage("com.google.android.katniss").putExtra(SearchManager.QUERY, q),
+                new Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, q),
+        };
+        for (Intent i : tries) {
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ResolveInfo ri = pm.resolveActivity(i, 0);
+            if (ri == null) continue;
+            try {
+                startActivity(i);
+                Log.i(HomeButtonService.TAG, "search '" + q + "' via " + i.getAction() + " -> " + ri.activityInfo.packageName);
+                return;
+            } catch (Exception e) {
+                Log.i(HomeButtonService.TAG, "search via " + i.getAction() + " failed: " + e);
+            }
+        }
+        Toast.makeText(this, "Search isn't available on this TV. Try the mic button on your remote.", Toast.LENGTH_LONG).show();
     }
 
     // ---------- Launching ----------
