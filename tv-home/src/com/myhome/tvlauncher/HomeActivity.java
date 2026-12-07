@@ -177,7 +177,7 @@ public class HomeActivity extends Activity {
         // Quick buttons, top right: Settings and Switch to Google TV home (both ask for the PIN).
         LinearLayout quick = new LinearLayout(this);
         quick.setOrientation(LinearLayout.HORIZONTAL);
-        settingsBtn = makeQuickButton(android.R.drawable.ic_menu_preferences, "Settings", new Runnable() {
+        settingsBtn = makeQuickButton(R.drawable.ic_gear, "Settings", new Runnable() {
             @Override public void run() {
                 requirePin(new Runnable() { @Override public void run() { openSettingsUnlocked(); } });
             }
@@ -302,7 +302,7 @@ public class HomeActivity extends Activity {
         Item settings = new Item();
         settings.key = "special:settings";
         settings.label = "Settings";
-        settings.icon = getDrawable(android.R.drawable.ic_menu_preferences);
+        settings.icon = getDrawable(R.drawable.ic_gear);
         settings.intent = new Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         ResolveInfo sr = pm.resolveActivity(settings.intent, 0);
         if (sr != null) settings.pkg = sr.activityInfo.packageName;
