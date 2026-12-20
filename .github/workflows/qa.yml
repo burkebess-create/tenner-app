@@ -38,6 +38,14 @@ jobs:
           # so the suite still runs if the secrets are ever removed.
           QA_EMAIL_2: ${{ secrets.QA_EMAIL_2 }}
           QA_PASSWORD_2: ${{ secrets.QA_PASSWORD_2 }}
+          # Lets the suite sign in without solving a captcha, once Supabase's
+          # captcha protection is on. Turnstile is built to stop automated
+          # browsers, so without this the suite goes red for a reason that has
+          # nothing to do with the app. Unset until then, and the suite keeps
+          # using the login form — so this is safe to add before or after.
+          # Its only power is "get a login link for a QA agent account"; the
+          # service-role key stays inside Supabase.
+          QA_LOGIN_SECRET: ${{ secrets.QA_LOGIN_SECRET }}
         run: npm run qa
 
       # Always upload — even on failure — so we can see what broke
