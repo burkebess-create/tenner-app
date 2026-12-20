@@ -7864,6 +7864,21 @@ function hideTurnstileWidget() {
   var host = document.getElementById('turnstile-container');
   if (host) host.style.display = 'none';
 }
+// Attach the captcha token to a Supabase auth call.
+//
+// Harmless while Supabase's captcha protection is OFF — the field is
+// ignored — so this can ship before the setting is turned on, which is the
+// only safe order. Turning the setting on first would reject every real
+// signin until this reached production.
+//
+// The token is single-use and expires after about five minutes, so the
+// widget is reset after each attempt and the next one gets a fresh one.
+function authCaptchaOptions(extra) {
+  var opts = extra ? Object.assign({}, extra) : {};
+  if (TURNSTILE_SITE_KEY && _turnstileToken) opts.captchaToken = _turnstileToken;
+  return opts;
+}
+
 function resetTurnstileWidget() {
   _turnstileToken = null;
   if (_turnstileWidgetId !== null && window.turnstile) {
@@ -7978,10 +7993,12 @@ function authTab(tab) {
   if (resend) resend.style.display = 'none';
   var forgot = document.getElementById('auth-forgot-link');
   if (forgot) forgot.style.display = tab === 'login' ? 'block' : 'none';
-  // Show the Turnstile widget only on the signup tab. Hidden on login/magic
-  // where it isn't needed. No-op when TURNSTILE_SITE_KEY is unset.
-  if (tab === 'signup') renderTurnstileWidget();
-  else hideTurnstileWidget();
+  // The widget belongs on EVERY auth tab, not just signup. Supabase's
+  // built-in captcha protection applies to sign-in, magic link and password
+  // reset as well as sign-up, so each of those calls has to be able to carry
+  // a token. Showing it only on signup is what made the other three
+  // impossible to protect.
+  renderTurnstileWidget();
 }
 
 async function startPasswordReset() {
@@ -7997,9 +8014,8 @@ async function startPasswordReset() {
     return;
   }
   try {
-    var res = await sbClient.auth.resetPasswordForEmail(email, {
-      redirectTo: 'https://mytenner.com/?reset=1'
-    });
+    var res = await sbClient.auth.resetPasswordForEmail(email,
+      authCaptchaOptions({ redirectTo: 'https://mytenner.com/?reset=1' }));
     if (res.error) {
       errEl.textContent = authErrorText(res.error);
       errEl.style.display = 'block';
@@ -8122,7 +8138,7 @@ async function submitAuth() {
     if (currentAuthTab === 'magic') {
       res = await sbClient.auth.signInWithOtp({
         email: email,
-        options: { emailRedirectTo: 'https://mytenner.com/' }
+        options: authCaptchaOptions({ emailRedirectTo: 'https://mytenner.com/' })
       });
       if (res.error) {
         errEl.textContent = authErrorText(res.error);
@@ -8132,7 +8148,9 @@ async function submitAuth() {
         successEl.style.display = 'block';
       }
     } else if (currentAuthTab === 'login') {
-      res = await sbClient.auth.signInWithPassword({email: email, password: password});
+      res = await sbClient.auth.signInWithPassword({
+        email: email, password: password, options: authCaptchaOptions()
+      });
       if (res.error) {
         errEl.textContent = authErrorText(res.error);
         errEl.style.display = 'block';
@@ -8142,29 +8160,23 @@ async function submitAuth() {
       }
     } else {
       // Turnstile check on signup. Skipped entirely if no site key configured.
-      if (TURNSTILE_SITE_KEY) {
-        if (!_turnstileToken) {
-          errEl.textContent = 'Please complete the human check above before signing up.';
-          errEl.style.display = 'block';
-          btn.textContent = 'Create account'; btn.disabled = false;
-          return;
-        }
-        try {
-          var verify = await sbClient.functions.invoke('verify-turnstile', { body: { token: _turnstileToken } });
-          if (verify.error || !verify.data || verify.data.success !== true) {
-            errEl.textContent = 'Human check failed. Please try again.';
-            errEl.style.display = 'block';
-            btn.textContent = 'Create account'; btn.disabled = false;
-            resetTurnstileWidget();
-            return;
-          }
-        } catch(e) {
-          errEl.textContent = 'Could not verify the human check. Try again.';
-          errEl.style.display = 'block';
-          btn.textContent = 'Create account'; btn.disabled = false;
-          resetTurnstileWidget();
-          return;
-        }
+      //
+      // The token is NOT sent to our verify-turnstile function any more. A
+      // Turnstile token is single-use: Cloudflare's siteverify refuses the
+      // second check with timeout-or-duplicate. Validating it ourselves and
+      // then handing the same token to Supabase would mean one of the two
+      // always fails.
+      //
+      // Supabase verifies it instead, at the auth endpoint itself, which is
+      // the only place that actually helps: these two signups never ran this
+      // code at all. They posted straight to /auth/v1/signup with the
+      // publishable key, which is public by design. A check the client
+      // performs is a check an attacker skips.
+      if (TURNSTILE_SITE_KEY && !_turnstileToken) {
+        errEl.textContent = 'Please complete the human check above before signing up.';
+        errEl.style.display = 'block';
+        btn.textContent = 'Create account'; btn.disabled = false;
+        return;
       }
       var pwReason = await passwordRejectionReason(password);
       if (pwReason) {
@@ -8177,7 +8189,7 @@ async function submitAuth() {
       res = await sbClient.auth.signUp({
         email: email,
         password: password,
-        options: { emailRedirectTo: 'https://mytenner.com/' }
+        options: authCaptchaOptions({ emailRedirectTo: 'https://mytenner.com/' })
       });
       if (res.error) {
         errEl.textContent = authErrorText(res.error);
@@ -8195,6 +8207,11 @@ async function submitAuth() {
     errEl.textContent = authErrorText(e);
     errEl.style.display = 'block';
   }
+  // Whatever happened, that token is spent: Turnstile refuses a second
+  // verification of the same one. A retry on the same widget would fail the
+  // captcha rather than the password, and the error would send the user
+  // hunting for the wrong problem.
+  resetTurnstileWidget();
   var labels = {login: 'Log in', signup: 'Create account', magic: 'Send magic link'};
   btn.textContent = labels[currentAuthTab] || 'Log in';
   btn.disabled = false;

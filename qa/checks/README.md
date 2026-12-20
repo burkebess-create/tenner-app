@@ -19,3 +19,4 @@ transactions recorded in `qa/baselines/`).
     node qa/checks/view-events.mjs
     node qa/checks/photo-picker.mjs
     node qa/checks/tab-headers.mjs
+    node qa/checks/auth-captcha.mjs

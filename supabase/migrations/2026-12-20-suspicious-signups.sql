@@ -1,0 +1,38 @@
+-- Which signups did not come from a person using the app (2026-12-20)
+--
+-- Applied as: admin_suspicious_signups, then
+--             admin_suspicious_signups_ignore_pre_signal_era_v2
+--
+-- Two accounts were created on 2026-12-20 at 08:46 and 08:48:
+--   t547f08ddf0@9cf51e.example.com
+--   t3c3269bc0c@addf59.example.com
+--
+-- example.com is reserved by RFC 2606 and can never receive mail, so the
+-- confirmation link went nowhere and neither account can ever be used. Both
+-- are unconfirmed, have no profile row, no lists, no friends and have never
+-- signed in.
+--
+-- The decisive signal is not the address, it is the SILENCE. The app fires
+-- an anonymous auth_submit event immediately before calling signUp(), and
+-- there is not one analytics row within 40 minutes of either. The app's
+-- JavaScript never ran: both posted straight to /auth/v1/signup with the
+-- publishable key, which is public by design and sits in config.js.
+--
+-- So the scoring leans on "was the client involved at all", not on whether a
+-- name looks fake. A patient attacker can pick a plausible name and a real
+-- mailbox; replaying the app's event stream is much more work.
+--
+-- One correction during the build. The first version scored the silence for
+-- every account, which gave real people 30-55 points for a bug of ours:
+-- auth_submit was refused by the anon analytics allowlist from 2026-09-22
+-- until it was fixed on 2026-12-03, so EVERY account in that window looks
+-- silent. The signal is now reported but not scored below that cutoff, and
+-- signal_reliable says which is which. 38 auth_submit rows have landed since
+-- the fix, and the only two email signups in that period are the two that
+-- produced none.
+--
+-- Verified as admin, in a transaction aborted by RAISE:
+--   non-admin                  refused -> Not authorized
+--   the two suspects           105 each
+--   highest-scoring real account 25 (someone who abandoned signup)
+--   every OAuth account          0
