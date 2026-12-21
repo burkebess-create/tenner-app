@@ -1,0 +1,60 @@
+name: Captcha check
+
+# Does the auth endpoint actually refuse a request with no captcha token?
+#
+# Two accounts were created on 2026-12-20 by posting straight to
+# /auth/v1/signup with the publishable key, skipping the app and its
+# Turnstile widget entirely. The fix was Supabase's own captcha protection,
+# which enforces the check at the endpoint rather than in the browser.
+#
+# "I turned the setting on" and "the endpoint refuses a bot" are different
+# claims, and the nightly QA suite cannot tell them apart: it signs in
+# through a one-time token precisely to avoid the captcha, so it stays green
+# either way. This asks the endpoint directly.
+#
+# The probe is non-destructive. It calls the sign-in endpoint with an address
+# that does not exist, so no account is created and no real account is
+# touched. Only the shape of the refusal differs:
+#
+#   enforced      -> the error mentions a captcha
+#   NOT enforced  -> "Invalid login credentials", i.e. it got as far as
+#                    checking the password, which means no captcha stood in
+#                    the way
+on:
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Ask the auth endpoint whether a captcha is required
+        run: |
+          set -euo pipefail
+          # Both values are public by design: they ship inside config.js and
+          # are readable by anyone who opens the site.
+          URL=$(grep -oP "SUPABASE_URL:\s*'\K[^']+" config.js)
+          KEY=$(grep -oP "SUPABASE_KEY:\s*'\K[^']+" config.js)
+          echo "project: $URL"
+
+          BODY=$(curl -s -X POST "$URL/auth/v1/token?grant_type=password" \
+            -H "apikey: $KEY" \
+            -H "Content-Type: application/json" \
+            --data '{"email":"captcha-probe-no-such-account@example.com","password":"not-a-real-password"}')
+
+          echo "response: $BODY"
+          echo
+
+          if echo "$BODY" | grep -qi captcha; then
+            echo "✅ ENFORCED — the endpoint refused the request for want of a captcha."
+            echo "   A direct POST like the one that created the two junk accounts is now blocked."
+          elif echo "$BODY" | grep -qi "invalid login credentials"; then
+            echo "❌ NOT ENFORCED — the endpoint checked the password, so nothing stopped the request."
+            echo "   Captcha protection is off, set to the wrong provider, or still saving."
+            exit 1
+          else
+            echo "⚠️  Could not tell from this response. Read it above before drawing a conclusion."
+            exit 1
+          fi
