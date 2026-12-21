@@ -16084,8 +16084,20 @@ function deleteUser(uid, name, handle, email) {
 function sendUserPasswordReset(email) {
   if (!email) { showToast('No email on file for this user.'); return; }
   showConfirm('Send password reset link?', 'An email will be sent to ' + email + ' with a link to set a new password.', 'Send', 'primary', function() {
+    // No captcha token is available here: the Turnstile widget lives on the
+    // auth screen, and this is the admin panel. Once Supabase's captcha
+    // protection is on, this endpoint will refuse the call. Say what to do
+    // instead rather than surfacing "captcha verification process failed",
+    // which reads like a bug in the admin tool.
     sbClient.auth.resetPasswordForEmail(email).then(function(r) {
-      if (r.error) { showToast('Error: ' + r.error.message); return; }
+      if (r.error) {
+        if (/captcha/i.test(r.error.message || '')) {
+          showToast('Blocked by the human check. Ask them to use "Forgot your password?" on the login screen.');
+        } else {
+          showToast('Error: ' + r.error.message);
+        }
+        return;
+      }
       showToast('Reset link sent to ' + email);
     });
   });
