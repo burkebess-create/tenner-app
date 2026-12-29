@@ -354,7 +354,7 @@ function drawLobbyPanel(seat: number): void {
     : [
         "Tap shells to dig up loot. Stop when you like.",
         "Two waves wash your sandbar to the tideline.",
-        "A match sweeps the tideline and can pinch rivals.",
+        "Matches sweep the tideline or pinch rivals.",
         "Loot is safe once your next turn starts.",
         `Every full set of six is worth +${R.SET_BONUS}.`,
       ];
